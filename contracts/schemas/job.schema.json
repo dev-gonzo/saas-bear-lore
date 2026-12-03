@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bear-lore.local/contracts/schemas/job.schema.json",
+  "title": "Job técnico",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["jobId", "correlationId", "tenantId", "idempotencyKey", "status"],
+  "properties": {
+    "jobId": { "type": "string", "format": "uuid" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "tenantId": { "type": "string", "format": "uuid" },
+    "idempotencyKey": { "type": "string", "minLength": 16, "maxLength": 128 },
+    "status": { "type": "string", "enum": ["queued", "running", "succeeded", "failed", "cancelled"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  }
+}

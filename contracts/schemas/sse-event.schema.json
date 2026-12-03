@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bear-lore.local/contracts/schemas/sse-event.schema.json",
+  "title": "Evento SSE técnico",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "event", "correlationId", "data"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "event": { "type": "string", "enum": ["progress", "complete", "error", "reset"] },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "data": { "type": "object" }
+  }
+}

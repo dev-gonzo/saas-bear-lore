@@ -1,7 +1,7 @@
 ﻿ID,Título,Épico,Release,Dependências,Arquivo,Estado
-UC-001,Governança e repositórios,Fundação,Fundação,Nenhuma,use-cases/001-governanca-e-repositorios.md,Especificado
-UC-002,Contratos e convenções,Fundação,Fundação,UC-001,use-cases/002-contratos-e-convencoes.md,Especificado
-UC-003,Docker Compose base,Fundação,Fundação,"UC-001, UC-002",use-cases/003-docker-compose-base.md,Especificado
+UC-001,Governança e repositórios,Fundação,Fundação,Nenhuma,implementado/001-governanca-e-repositorios.md,Implementado
+UC-002,Contratos e convenções,Fundação,Fundação,UC-001,implementado/002-contratos-e-convencoes.md,Implementado
+UC-003,Docker Compose base,Fundação,Fundação,"UC-001, UC-002",implementado/003-docker-compose-base.md,Implementado
 UC-004,PostgreSQL e pgvector,Fundação,Fundação,UC-003,use-cases/004-postgresql-e-pgvector.md,Especificado
 UC-005,Redis,Fundação,Fundação,UC-003,use-cases/005-redis.md,Especificado
 UC-006,MinIO e buckets,Fundação,Fundação,UC-003,use-cases/006-minio-e-buckets.md,Especificado

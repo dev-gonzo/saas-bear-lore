@@ -1,0 +1,24 @@
+name: bear-lore
+
+services: {}
+
+networks:
+  edge:
+    name: bear-lore-edge
+    driver: bridge
+  internal:
+    name: bear-lore-internal
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres-data:
+    name: bear-lore-postgres-data
+  redis-data:
+    name: bear-lore-redis-data
+  minio-data:
+    name: bear-lore-minio-data
+  keycloak-data:
+    name: bear-lore-keycloak-data
+  litellm-data:
+    name: bear-lore-litellm-data

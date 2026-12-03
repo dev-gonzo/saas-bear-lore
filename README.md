@@ -6,9 +6,9 @@ Leia [AGENTS.md](AGENTS.md) primeiro. Cada caso é uma especificação, não uma
 
 | ID | Caso de uso | Dependências |
 |---|---|---|
-| UC-001 | [Governança e repositórios](use-cases/001-governanca-e-repositorios.md) | Nenhuma |
-| UC-002 | [Contratos e convenções](use-cases/002-contratos-e-convencoes.md) | UC-001 |
-| UC-003 | [Docker Compose base](use-cases/003-docker-compose-base.md) | UC-001, UC-002 |
+| UC-001 | [Governança e repositórios](implementado/001-governanca-e-repositorios.md) | Nenhuma |
+| UC-002 | [Contratos e convenções](implementado/002-contratos-e-convencoes.md) | UC-001 |
+| UC-003 | [Docker Compose base](implementado/003-docker-compose-base.md) | UC-001, UC-002 |
 | UC-004 | [PostgreSQL e pgvector](use-cases/004-postgresql-e-pgvector.md) | UC-003 |
 | UC-005 | [Redis](use-cases/005-redis.md) | UC-003 |
 | UC-006 | [MinIO e buckets](use-cases/006-minio-e-buckets.md) | UC-003 |

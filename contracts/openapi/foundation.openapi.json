@@ -1,0 +1,55 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Bear Lore Foundation API",
+    "version": "0.1.0",
+    "description": "Contrato técnico inicial. Não define endpoints de domínio."
+  },
+  "servers": [{ "url": "http://localhost:8080", "description": "Origem pública local proposta" }],
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "getLiveness",
+        "summary": "Verifica que o processo está vivo",
+        "responses": {
+          "200": { "$ref": "#/components/responses/HealthOk" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Verifica dependências necessárias, sem chamadas pagas",
+        "responses": {
+          "200": { "$ref": "#/components/responses/HealthOk" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "oidc": { "type": "openIdConnect", "openIdConnectUrl": "https://identity.local/.well-known/openid-configuration" },
+      "serviceBearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    },
+    "headers": {
+      "XRequestId": {
+        "description": "ID de correlação UUID criado ou propagado pelo serviço.",
+        "schema": { "type": "string", "format": "uuid" }
+      }
+    },
+    "responses": {
+      "HealthOk": {
+        "description": "Estado de saúde sem dados sensíveis.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+        "content": { "application/json": { "schema": { "$ref": "../schemas/health.schema.json" } } }
+      },
+      "ServiceUnavailable": {
+        "description": "Serviço indisponível ou não pronto.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "../schemas/error.schema.json" } } }
+      }
+    }
+  }
+}
