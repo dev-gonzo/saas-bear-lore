@@ -1,0 +1,47 @@
+# SaaS Bear Lore
+
+## Ordem de execução
+
+Leia [AGENTS.md](AGENTS.md) primeiro. Cada caso é uma especificação, não uma implementação. Dependências são pré-requisitos de conclusão; serviços independentes podem ser preparados em paralelo. Não criar recursos remotos sem autorização.
+
+| ID | Caso de uso | Dependências |
+|---|---|---|
+| UC-001 | [Governança e repositórios](use-cases/001-governanca-e-repositorios.md) | Nenhuma |
+| UC-002 | [Contratos e convenções](use-cases/002-contratos-e-convencoes.md) | UC-001 |
+| UC-003 | [Docker Compose base](use-cases/003-docker-compose-base.md) | UC-001, UC-002 |
+| UC-004 | [PostgreSQL e pgvector](use-cases/004-postgresql-e-pgvector.md) | UC-003 |
+| UC-005 | [Redis](use-cases/005-redis.md) | UC-003 |
+| UC-006 | [MinIO e buckets](use-cases/006-minio-e-buckets.md) | UC-003 |
+| UC-007 | [Mailpit local](use-cases/007-mailpit-local.md) | UC-003 |
+| UC-008 | [Keycloak independente](use-cases/008-keycloak-independente.md) | UC-004, UC-007 |
+| UC-009 | [LiteLLM Gateway independente](use-cases/009-litellm-gateway-independente.md) | UC-003, UC-004 |
+| UC-010 | [Core API — bootstrap](use-cases/010-core-api-bootstrap.md) | UC-002, UC-004 |
+| UC-011 | [BFF — bootstrap](use-cases/011-bff-bootstrap.md) | UC-002, UC-003 |
+| UC-012 | [AI Engine — bootstrap](use-cases/012-ai-engine-bootstrap.md) | UC-002, UC-003 |
+| UC-013 | [Worker — bootstrap](use-cases/013-worker-bootstrap.md) | UC-005, UC-012 |
+| UC-014 | [Frontend — bootstrap](use-cases/014-frontend-bootstrap.md) | UC-002, UC-003 |
+| UC-015 | [Nginx e roteamento local](use-cases/015-nginx-e-roteamento-local.md) | UC-008, UC-011, UC-014 |
+| UC-016 | [Integração OIDC e sessões](use-cases/016-integracao-oidc-e-sessoes.md) | UC-005, UC-008, UC-011, UC-015 |
+| UC-017 | [Integração BFF e Core API](use-cases/017-integracao-bff-e-core-api.md) | UC-010, UC-011, UC-016 |
+| UC-018 | [Fundação multi-tenant](use-cases/018-fundacao-multi-tenant.md) | UC-004, UC-016, UC-017 |
+| UC-019 | [Fundação Artifact Management](use-cases/019-fundacao-artifact-management.md) | UC-006, UC-010, UC-018 |
+| UC-020 | [Quarentena e extração documental](use-cases/020-quarentena-e-extracao-documental.md) | UC-019 |
+| UC-021 | [Integração AI Engine e Gateway](use-cases/021-integracao-ai-engine-e-gateway.md) | UC-009, UC-012 |
+| UC-022 | [Integração Core, BFF e AI Engine](use-cases/022-integracao-core-bff-e-ai-engine.md) | UC-017, UC-018, UC-019, UC-021 |
+| UC-023 | [Integração jobs e callbacks](use-cases/023-integracao-jobs-e-callbacks.md) | UC-013, UC-022 |
+| UC-024 | [Fundação RAG e pesquisa](use-cases/024-fundacao-rag-e-pesquisa.md) | UC-018, UC-019, UC-021, UC-023 |
+| UC-025 | [Integração SPA e BFF](use-cases/025-integracao-spa-e-bff.md) | UC-014, UC-015, UC-016, UC-022 |
+| UC-026 | [Figma e Design System](use-cases/026-figma-e-design-system.md) | UC-001, UC-014 |
+| UC-027 | [Observabilidade e backups](use-cases/027-observabilidade-e-backups.md) | UC-004, UC-005, UC-006, UC-008, UC-023 |
+| UC-028 | [CI/CD e configuração DigitalOcean](use-cases/028-ci-cd-e-configuracao-digitalocean.md) | UC-001, UC-002, UC-025, UC-027 |
+| UC-029 | [Homologação da fundação](use-cases/029-homologacao-da-fundacao.md) | UC-020, UC-024, UC-025, UC-026, UC-028 |
+
+## Dependências cíclicas
+Keycloak, BFF, Core, AI Engine, worker e gateway nascem independentemente; integrações ocorrem em UC-016 a UC-023. Nginx só é configurado após os serviços públicos existirem; callbacks e clientes OIDC usam endereços reservados antes da integração. Liveness não depende de serviços remotos. Não usar depends_on circular.
+
+## Estado
+Documentação inicial. Nenhum serviço, repositório, card ou recurso cloud foi criado ou validado. Versões e ferramentas propostas dependem de aprovação e verificação.
+
+## Governança
+
+As regras de contribuição, a organização proposta dos repositórios e o fluxo de ADRs estão em [docs/governanca](docs/governanca/). Use os templates em `.github/` ao abrir issues e pull requests. Casos de uso concluídos e validados são movidos para `implementado/`, conforme `AGENTS.md`.

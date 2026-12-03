@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Especificações Bear Lore
+    url: ../../README.md
+    about: Consulte a ordem de execução e as dependências antes de abrir um card.

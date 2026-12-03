@@ -1,0 +1,274 @@
+﻿ID,Título,Épico,Release,Dependências,Arquivo,Estado
+UC-001,Governança e repositórios,Fundação,Fundação,Nenhuma,use-cases/001-governanca-e-repositorios.md,Especificado
+UC-002,Contratos e convenções,Fundação,Fundação,UC-001,use-cases/002-contratos-e-convencoes.md,Especificado
+UC-003,Docker Compose base,Fundação,Fundação,"UC-001, UC-002",use-cases/003-docker-compose-base.md,Especificado
+UC-004,PostgreSQL e pgvector,Fundação,Fundação,UC-003,use-cases/004-postgresql-e-pgvector.md,Especificado
+UC-005,Redis,Fundação,Fundação,UC-003,use-cases/005-redis.md,Especificado
+UC-006,MinIO e buckets,Fundação,Fundação,UC-003,use-cases/006-minio-e-buckets.md,Especificado
+UC-007,Mailpit local,Fundação,Fundação,UC-003,use-cases/007-mailpit-local.md,Especificado
+UC-008,Keycloak independente,Fundação,Fundação,"UC-004, UC-007",use-cases/008-keycloak-independente.md,Especificado
+UC-009,LiteLLM Gateway independente,Fundação,Fundação,"UC-003, UC-004",use-cases/009-litellm-gateway-independente.md,Especificado
+UC-010,Core API — bootstrap,Fundação,Fundação,"UC-002, UC-004",use-cases/010-core-api-bootstrap.md,Especificado
+UC-011,BFF — bootstrap,Fundação,Fundação,"UC-002, UC-003",use-cases/011-bff-bootstrap.md,Especificado
+UC-012,AI Engine — bootstrap,Fundação,Fundação,"UC-002, UC-003",use-cases/012-ai-engine-bootstrap.md,Especificado
+UC-013,Worker — bootstrap,Fundação,Fundação,"UC-005, UC-012",use-cases/013-worker-bootstrap.md,Especificado
+UC-014,Frontend — bootstrap,Fundação,Fundação,"UC-002, UC-003",use-cases/014-frontend-bootstrap.md,Especificado
+UC-015,Nginx e roteamento local,Fundação,Fundação,"UC-008, UC-011, UC-014",use-cases/015-nginx-e-roteamento-local.md,Especificado
+UC-016,Integração OIDC e sessões,Fundação,Fundação,"UC-005, UC-008, UC-011, UC-015",use-cases/016-integracao-oidc-e-sessoes.md,Especificado
+UC-017,Integração BFF e Core API,Fundação,Fundação,"UC-010, UC-011, UC-016",use-cases/017-integracao-bff-e-core-api.md,Especificado
+UC-018,Fundação multi-tenant,Fundação,Fundação,"UC-004, UC-016, UC-017",use-cases/018-fundacao-multi-tenant.md,Especificado
+UC-019,Fundação Artifact Management,Fundação,Fundação,"UC-006, UC-010, UC-018",use-cases/019-fundacao-artifact-management.md,Especificado
+UC-020,Quarentena e extração documental,Fundação,Fundação,UC-019,use-cases/020-quarentena-e-extracao-documental.md,Especificado
+UC-021,Integração AI Engine e Gateway,Fundação,Fundação,"UC-009, UC-012",use-cases/021-integracao-ai-engine-e-gateway.md,Especificado
+UC-022,"Integração Core, BFF e AI Engine",Fundação,Fundação,"UC-017, UC-018, UC-019, UC-021",use-cases/022-integracao-core-bff-e-ai-engine.md,Especificado
+UC-023,Integração jobs e callbacks,Fundação,Fundação,"UC-013, UC-022",use-cases/023-integracao-jobs-e-callbacks.md,Especificado
+UC-024,Fundação RAG e pesquisa,Fundação,Fundação,"UC-018, UC-019, UC-021, UC-023",use-cases/024-fundacao-rag-e-pesquisa.md,Especificado
+UC-025,Integração SPA e BFF,Fundação,Fundação,"UC-014, UC-015, UC-016, UC-022",use-cases/025-integracao-spa-e-bff.md,Especificado
+UC-026,Figma e Design System,Fundação,Fundação,"UC-001, UC-014",use-cases/026-figma-e-design-system.md,Especificado
+UC-027,Observabilidade e backups,Fundação,Fundação,"UC-004, UC-005, UC-006, UC-008, UC-023",use-cases/027-observabilidade-e-backups.md,Especificado
+UC-028,CI/CD e configuração DigitalOcean,Fundação,Fundação,"UC-001, UC-002, UC-025, UC-027",use-cases/028-ci-cd-e-configuracao-digitalocean.md,Especificado
+UC-029,Homologação da fundação,Fundação,Fundação,"UC-020, UC-024, UC-025, UC-026, UC-028",use-cases/029-homologacao-da-fundacao.md,Especificado
+UC-030,Consultar perfil autenticado,IDENTIDADE E WORKSPACES,MVP,UC-016,use-cases/030-consultar-perfil-autenticado.md,Especificado
+UC-031,Encerrar sessão,IDENTIDADE E WORKSPACES,MVP,UC-030,use-cases/031-encerrar-sessao.md,Especificado
+UC-032,Cadastrar conta,IDENTIDADE E WORKSPACES,MVP,UC-030,use-cases/032-cadastrar-conta.md,Especificado
+UC-033,Recuperar senha,IDENTIDADE E WORKSPACES,MVP,UC-032,use-cases/033-recuperar-senha.md,Especificado
+UC-034,Criar workspace pessoal,IDENTIDADE E WORKSPACES,MVP,"UC-030, UC-018",use-cases/034-criar-workspace-pessoal.md,Especificado
+UC-035,Listar workspaces,IDENTIDADE E WORKSPACES,MVP,UC-034,use-cases/035-listar-workspaces.md,Especificado
+UC-036,Selecionar workspace ativo,IDENTIDADE E WORKSPACES,MVP,UC-035,use-cases/036-selecionar-workspace-ativo.md,Especificado
+UC-037,Renomear workspace,IDENTIDADE E WORKSPACES,MVP,UC-036,use-cases/037-renomear-workspace.md,Especificado
+UC-038,Definir papéis de workspace,IDENTIDADE E WORKSPACES,MVP,UC-036,use-cases/038-definir-papeis-de-workspace.md,Especificado
+UC-039,Convidar membro,IDENTIDADE E WORKSPACES,MVP,"UC-038, UC-007",use-cases/039-convidar-membro.md,Especificado
+UC-040,Aceitar convite,IDENTIDADE E WORKSPACES,MVP,UC-039,use-cases/040-aceitar-convite.md,Especificado
+UC-041,Listar membros,IDENTIDADE E WORKSPACES,MVP,UC-040,use-cases/041-listar-membros.md,Especificado
+UC-042,Alterar papel de membro,IDENTIDADE E WORKSPACES,MVP,UC-041,use-cases/042-alterar-papel-de-membro.md,Especificado
+UC-043,Revogar membro,IDENTIDADE E WORKSPACES,MVP,UC-042,use-cases/043-revogar-membro.md,Especificado
+UC-044,Exibir navegação do workspace,IDENTIDADE E WORKSPACES,MVP,"UC-036, UC-026",use-cases/044-exibir-navegacao-do-workspace.md,Especificado
+UC-045,Selecionar idioma da interface,IDENTIDADE E WORKSPACES,MVP,UC-044,use-cases/045-selecionar-idioma-da-interface.md,Especificado
+UC-046,Selecionar tema visual,THEME,MVP,UC-044,use-cases/046-selecionar-tema-visual.md,Especificado
+UC-047,Criar universo literário,UNIVERSOS E OBRAS,MVP,UC-044,use-cases/047-criar-universo-literario.md,Especificado
+UC-048,Listar universos,UNIVERSOS E OBRAS,MVP,UC-047,use-cases/048-listar-universos.md,Especificado
+UC-049,Editar universo,UNIVERSOS E OBRAS,MVP,UC-048,use-cases/049-editar-universo.md,Especificado
+UC-050,Arquivar universo,UNIVERSOS E OBRAS,MVP,UC-049,use-cases/050-arquivar-universo.md,Especificado
+UC-051,Restaurar universo,UNIVERSOS E OBRAS,MVP,UC-050,use-cases/051-restaurar-universo.md,Especificado
+UC-052,Criar obra,UNIVERSOS E OBRAS,MVP,UC-048,use-cases/052-criar-obra.md,Especificado
+UC-053,Listar obras,UNIVERSOS E OBRAS,MVP,UC-052,use-cases/053-listar-obras.md,Especificado
+UC-054,Editar metadados de obra,UNIVERSOS E OBRAS,MVP,UC-053,use-cases/054-editar-metadados-de-obra.md,Especificado
+UC-055,Vincular obra a universo,UNIVERSOS E OBRAS,MVP,UC-054,use-cases/055-vincular-obra-a-universo.md,Especificado
+UC-056,Arquivar obra,UNIVERSOS E OBRAS,MVP,UC-054,use-cases/056-arquivar-obra.md,Especificado
+UC-057,Restaurar obra,UNIVERSOS E OBRAS,MVP,UC-056,use-cases/057-restaurar-obra.md,Especificado
+UC-058,Restringir acesso por obra,UNIVERSOS E OBRAS,MVP,"UC-038, UC-053",use-cases/058-restringir-acesso-por-obra.md,Especificado
+UC-059,Iniciar upload privado,ARTEFATOS,MVP,"UC-019, UC-036",use-cases/059-iniciar-upload-privado.md,Especificado
+UC-060,Finalizar upload,ARTEFATOS,MVP,UC-059,use-cases/060-finalizar-upload.md,Especificado
+UC-061,Validar arquivo em quarentena,ARTEFATOS,MVP,"UC-060, UC-020",use-cases/061-validar-arquivo-em-quarentena.md,Especificado
+UC-062,Disponibilizar artefato limpo,ARTEFATOS,MVP,UC-061,use-cases/062-disponibilizar-artefato-limpo.md,Especificado
+UC-063,Listar artefatos,ARTEFATOS,MVP,UC-062,use-cases/063-listar-artefatos.md,Especificado
+UC-064,Baixar artefato,ARTEFATOS,MVP,UC-063,use-cases/064-baixar-artefato.md,Especificado
+UC-065,Editar metadados de artefato,ARTEFATOS,MVP,UC-063,use-cases/065-editar-metadados-de-artefato.md,Especificado
+UC-066,Adicionar versão de artefato,ARTEFATOS,MVP,UC-062,use-cases/066-adicionar-versao-de-artefato.md,Especificado
+UC-067,Consultar versões de artefato,ARTEFATOS,MVP,UC-066,use-cases/067-consultar-versoes-de-artefato.md,Especificado
+UC-068,Relacionar artefato a obra,ARTEFATOS,MVP,"UC-063, UC-053",use-cases/068-relacionar-artefato-a-obra.md,Especificado
+UC-069,Registrar derivação de artefato,ARTEFATOS,MVP,UC-066,use-cases/069-registrar-derivacao-de-artefato.md,Especificado
+UC-070,Enviar artefato à lixeira,ARTEFATOS,MVP,UC-063,use-cases/070-enviar-artefato-a-lixeira.md,Especificado
+UC-071,Restaurar artefato da lixeira,ARTEFATOS,MVP,UC-070,use-cases/071-restaurar-artefato-da-lixeira.md,Especificado
+UC-072,Medir armazenamento por workspace,ARTEFATOS,MVP,UC-066,use-cases/072-medir-armazenamento-por-workspace.md,Especificado
+UC-073,Aplicar limite de armazenamento,ARTEFATOS,MVP,"UC-072, UC-059",use-cases/073-aplicar-limite-de-armazenamento.md,Especificado
+UC-074,Expurgar artefatos expirados,ARTEFATOS,MVP,"UC-070, UC-069",use-cases/074-expurgar-artefatos-expirados.md,Especificado
+UC-075,Criar manuscrito de obra,MANUSCRITO,MVP,UC-053,use-cases/075-criar-manuscrito-de-obra.md,Especificado
+UC-076,Criar parte,MANUSCRITO,MVP,UC-075,use-cases/076-criar-parte.md,Especificado
+UC-077,Criar capítulo,MANUSCRITO,MVP,UC-076,use-cases/077-criar-capitulo.md,Especificado
+UC-078,Criar cena,MANUSCRITO,MVP,UC-077,use-cases/078-criar-cena.md,Especificado
+UC-079,Exibir estrutura do manuscrito,MANUSCRITO,MVP,UC-078,use-cases/079-exibir-estrutura-do-manuscrito.md,Especificado
+UC-080,Renomear seção,MANUSCRITO,MVP,UC-079,use-cases/080-renomear-secao.md,Especificado
+UC-081,Reordenar seção,MANUSCRITO,MVP,UC-079,use-cases/081-reordenar-secao.md,Especificado
+UC-082,Arquivar seção,MANUSCRITO,MVP,UC-079,use-cases/082-arquivar-secao.md,Especificado
+UC-083,Restaurar seção,MANUSCRITO,MVP,UC-082,use-cases/083-restaurar-secao.md,Especificado
+UC-084,Editar texto de cena,MANUSCRITO,MVP,"UC-078, UC-026",use-cases/084-editar-texto-de-cena.md,Especificado
+UC-085,Derivar texto puro,MANUSCRITO,MVP,UC-084,use-cases/085-derivar-texto-puro.md,Especificado
+UC-086,Registrar revisão imutável,MANUSCRITO,MVP,UC-084,use-cases/086-registrar-revisao-imutavel.md,Especificado
+UC-087,Salvar automaticamente,MANUSCRITO,MVP,UC-086,use-cases/087-salvar-automaticamente.md,Especificado
+UC-088,Recuperar rascunho local,MANUSCRITO,MVP,UC-087,use-cases/088-recuperar-rascunho-local.md,Especificado
+UC-089,Consultar histórico de revisões,MANUSCRITO,MVP,UC-086,use-cases/089-consultar-historico-de-revisoes.md,Especificado
+UC-090,Comparar revisões,MANUSCRITO,MVP,"UC-089, UC-085",use-cases/090-comparar-revisoes.md,Especificado
+UC-091,Restaurar revisão,MANUSCRITO,MVP,UC-090,use-cases/091-restaurar-revisao.md,Especificado
+UC-092,Ativar modo de foco,MANUSCRITO,MVP,UC-084,use-cases/092-ativar-modo-de-foco.md,Especificado
+UC-093,Contar palavras,MANUSCRITO,MVP,UC-085,use-cases/093-contar-palavras.md,Especificado
+UC-094,Criar snapshot de manuscrito,MANUSCRITO,MVP,"UC-086, UC-069",use-cases/094-criar-snapshot-de-manuscrito.md,Especificado
+UC-095,Adicionar comentário ancorado,MANUSCRITO,MVP,UC-086,use-cases/095-adicionar-comentario-ancorado.md,Especificado
+UC-096,Consultar comentários,MANUSCRITO,MVP,UC-095,use-cases/096-consultar-comentarios.md,Especificado
+UC-097,Resolver comentário,MANUSCRITO,MVP,UC-096,use-cases/097-resolver-comentario.md,Especificado
+UC-098,Importar TXT,MANUSCRITO,MVP,"UC-062, UC-078, UC-084",use-cases/098-importar-txt.md,Especificado
+UC-099,Importar Markdown,MANUSCRITO,MVP,UC-098,use-cases/099-importar-markdown.md,Especificado
+UC-100,Importar DOCX,MANUSCRITO,MVP,UC-099,use-cases/100-importar-docx.md,Especificado
+UC-101,Exportar Markdown,MANUSCRITO,MVP,"UC-094, UC-062",use-cases/101-exportar-markdown.md,Especificado
+UC-102,Exportar DOCX,MANUSCRITO,MVP,UC-101,use-cases/102-exportar-docx.md,Especificado
+UC-103,Exportar PDF,MANUSCRITO,MVP,UC-101,use-cases/103-exportar-pdf.md,Especificado
+UC-104,Exportar EPUB,MANUSCRITO,MVP,UC-101,use-cases/104-exportar-epub.md,Especificado
+UC-105,Criar catálogo personalizado,CATÁLOGOS E CURADORIA,MVP,UC-036,use-cases/105-criar-catalogo-personalizado.md,Especificado
+UC-106,Disponibilizar catálogos iniciais,CATÁLOGOS E CURADORIA,MVP,UC-105,use-cases/106-disponibilizar-catalogos-iniciais.md,Especificado
+UC-107,Listar catálogos,CATÁLOGOS E CURADORIA,MVP,UC-106,use-cases/107-listar-catalogos.md,Especificado
+UC-108,Editar catálogo,CATÁLOGOS E CURADORIA,MVP,UC-107,use-cases/108-editar-catalogo.md,Especificado
+UC-109,Definir atributo tipado,CATÁLOGOS E CURADORIA,MVP,UC-108,use-cases/109-definir-atributo-tipado.md,Especificado
+UC-110,Criar entidade,CATÁLOGOS E CURADORIA,MVP,UC-109,use-cases/110-criar-entidade.md,Especificado
+UC-111,Listar entidades,CATÁLOGOS E CURADORIA,MVP,UC-110,use-cases/111-listar-entidades.md,Especificado
+UC-112,Consultar entidade,CATÁLOGOS E CURADORIA,MVP,UC-111,use-cases/112-consultar-entidade.md,Especificado
+UC-113,Editar identidade de entidade,CATÁLOGOS E CURADORIA,MVP,UC-112,use-cases/113-editar-identidade-de-entidade.md,Especificado
+UC-114,Arquivar entidade,CATÁLOGOS E CURADORIA,MVP,UC-112,use-cases/114-arquivar-entidade.md,Especificado
+UC-115,Restaurar entidade,CATÁLOGOS E CURADORIA,MVP,UC-114,use-cases/115-restaurar-entidade.md,Especificado
+UC-116,Registrar atributo de entidade,CATÁLOGOS E CURADORIA,MVP,"UC-112, UC-109",use-cases/116-registrar-atributo-de-entidade.md,Especificado
+UC-117,Corrigir atributo,CATÁLOGOS E CURADORIA,MVP,UC-116,use-cases/117-corrigir-atributo.md,Especificado
+UC-118,Adicionar alias contextual,CATÁLOGOS E CURADORIA,MVP,UC-112,use-cases/118-adicionar-alias-contextual.md,Especificado
+UC-119,Pesquisar entidade por alias,CATÁLOGOS E CURADORIA,MVP,UC-118,use-cases/119-pesquisar-entidade-por-alias.md,Especificado
+UC-120,Desvincular alias,CATÁLOGOS E CURADORIA,MVP,UC-119,use-cases/120-desvincular-alias.md,Especificado
+UC-121,Vincular menção a entidade,CATÁLOGOS E CURADORIA,MVP,"UC-112, UC-086",use-cases/121-vincular-mencao-a-entidade.md,Especificado
+UC-122,Corrigir vínculo de menção,CATÁLOGOS E CURADORIA,MVP,UC-121,use-cases/122-corrigir-vinculo-de-mencao.md,Especificado
+UC-123,Definir tipo de relacionamento,CATÁLOGOS E CURADORIA,MVP,UC-107,use-cases/123-definir-tipo-de-relacionamento.md,Especificado
+UC-124,Criar relacionamento,CATÁLOGOS E CURADORIA,MVP,"UC-123, UC-112",use-cases/124-criar-relacionamento.md,Especificado
+UC-125,Corrigir relacionamento,CATÁLOGOS E CURADORIA,MVP,UC-124,use-cases/125-corrigir-relacionamento.md,Especificado
+UC-126,Revogar relacionamento,CATÁLOGOS E CURADORIA,MVP,UC-124,use-cases/126-revogar-relacionamento.md,Especificado
+UC-127,Anexar evidência,CATÁLOGOS E CURADORIA,MVP,"UC-116, UC-124, UC-121, UC-067",use-cases/127-anexar-evidencia.md,Especificado
+UC-128,Consultar fila de curadoria,CATÁLOGOS E CURADORIA,MVP,UC-127,use-cases/128-consultar-fila-de-curadoria.md,Especificado
+UC-129,Aprovar proposta de curadoria,CATÁLOGOS E CURADORIA,MVP,UC-128,use-cases/129-aprovar-proposta-de-curadoria.md,Especificado
+UC-130,Rejeitar proposta de curadoria,CATÁLOGOS E CURADORIA,MVP,UC-128,use-cases/130-rejeitar-proposta-de-curadoria.md,Especificado
+UC-131,Editar proposta de curadoria,CATÁLOGOS E CURADORIA,MVP,UC-128,use-cases/131-editar-proposta-de-curadoria.md,Especificado
+UC-132,Simular unificação de entidades,CATÁLOGOS E CURADORIA,MVP,"UC-118, UC-124, UC-127",use-cases/132-simular-unificacao-de-entidades.md,Especificado
+UC-133,Unificar entidades,CATÁLOGOS E CURADORIA,MVP,UC-132,use-cases/133-unificar-entidades.md,Especificado
+UC-134,Reverter unificação,CATÁLOGOS E CURADORIA,MVP,UC-133,use-cases/134-reverter-unificacao.md,Especificado
+UC-135,Registrar regra de resolução autoral,CATÁLOGOS E CURADORIA,MVP,"UC-119, UC-129",use-cases/135-registrar-regra-de-resolucao-autoral.md,Especificado
+UC-136,Registrar evento narrativo,NARRATIVA,MVP,"UC-112, UC-127",use-cases/136-registrar-evento-narrativo.md,Especificado
+UC-137,Classificar certeza narrativa,NARRATIVA,MVP,UC-136,use-cases/137-classificar-certeza-narrativa.md,Especificado
+UC-138,Vincular consequência inferida,NARRATIVA,MVP,UC-137,use-cases/138-vincular-consequencia-inferida.md,Especificado
+UC-139,Pesquisar eventos por categoria,NARRATIVA,MVP,UC-138,use-cases/139-pesquisar-eventos-por-categoria.md,Especificado
+UC-140,Registrar ordem narrativa,NARRATIVA,MVP,"UC-136, UC-079",use-cases/140-registrar-ordem-narrativa.md,Especificado
+UC-141,Registrar data cronológica,NARRATIVA,MVP,UC-136,use-cases/141-registrar-data-cronologica.md,Especificado
+UC-142,Registrar perspectiva de evento,NARRATIVA,MVP,UC-137,use-cases/142-registrar-perspectiva-de-evento.md,Especificado
+UC-143,Registrar estado de personagem,NARRATIVA,MVP,"UC-136, UC-141",use-cases/143-registrar-estado-de-personagem.md,Especificado
+UC-144,Registrar conhecimento de personagem,NARRATIVA,MVP,"UC-142, UC-140",use-cases/144-registrar-conhecimento-de-personagem.md,Especificado
+UC-145,Vincular causalidade,NARRATIVA,MVP,UC-138,use-cases/145-vincular-causalidade.md,Especificado
+UC-146,Refutar evento com evidência,NARRATIVA,MVP,"UC-145, UC-127",use-cases/146-refutar-evento-com-evidencia.md,Especificado
+UC-147,Abrir mistério narrativo,NARRATIVA,MVP,UC-136,use-cases/147-abrir-misterio-narrativo.md,Especificado
+UC-148,Vincular pista a mistério,NARRATIVA,MVP,"UC-147, UC-127",use-cases/148-vincular-pista-a-misterio.md,Especificado
+UC-149,Registrar revelação,NARRATIVA,MVP,"UC-148, UC-144",use-cases/149-registrar-revelacao.md,Especificado
+UC-150,Resolver mistério,NARRATIVA,MVP,UC-149,use-cases/150-resolver-misterio.md,Especificado
+UC-151,Visualizar cronologia,NARRATIVA,MVP,"UC-141, UC-140",use-cases/151-visualizar-cronologia.md,Especificado
+UC-152,Consultar estado em ponto narrativo,NARRATIVA,MVP,"UC-143, UC-140",use-cases/152-consultar-estado-em-ponto-narrativo.md,Especificado
+UC-153,Consultar conhecimento em ponto narrativo,NARRATIVA,MVP,UC-144,use-cases/153-consultar-conhecimento-em-ponto-narrativo.md,Especificado
+UC-154,Cadastrar fonte bibliográfica,PESQUISA E RAG,MVP,UC-106,use-cases/154-cadastrar-fonte-bibliografica.md,Especificado
+UC-155,Vincular documento a fonte,PESQUISA E RAG,MVP,"UC-154, UC-062",use-cases/155-vincular-documento-a-fonte.md,Especificado
+UC-156,Extrair texto de documento,PESQUISA E RAG,MVP,"UC-155, UC-020, UC-023",use-cases/156-extrair-texto-de-documento.md,Especificado
+UC-157,Registrar nota de pesquisa,PESQUISA E RAG,MVP,UC-154,use-cases/157-registrar-nota-de-pesquisa.md,Especificado
+UC-158,Vincular pesquisa a cena,PESQUISA E RAG,MVP,"UC-157, UC-078",use-cases/158-vincular-pesquisa-a-cena.md,Especificado
+UC-159,Pesquisar fontes externas,PESQUISA E RAG,MVP,"UC-154, UC-024",use-cases/159-pesquisar-fontes-externas.md,Especificado
+UC-160,Capturar fonte web,PESQUISA E RAG,MVP,"UC-159, UC-062",use-cases/160-capturar-fonte-web.md,Especificado
+UC-161,Inserir referência de pesquisa,PESQUISA E RAG,MVP,UC-158,use-cases/161-inserir-referencia-de-pesquisa.md,Especificado
+UC-162,Segmentar conteúdo indexável,PESQUISA E RAG,MVP,"UC-085, UC-086, UC-156, UC-024",use-cases/162-segmentar-conteudo-indexavel.md,Especificado
+UC-163,Pesquisar texto indexado,PESQUISA E RAG,MVP,UC-162,use-cases/163-pesquisar-texto-indexado.md,Especificado
+UC-164,Gerar embeddings versionados,PESQUISA E RAG,MVP,"UC-162, UC-021",use-cases/164-gerar-embeddings-versionados.md,Especificado
+UC-165,Pesquisar por similaridade,PESQUISA E RAG,MVP,UC-164,use-cases/165-pesquisar-por-similaridade.md,Especificado
+UC-166,Pesquisar atributos estruturados,PESQUISA E RAG,MVP,"UC-116, UC-139",use-cases/166-pesquisar-atributos-estruturados.md,Especificado
+UC-167,Pesquisar relações,PESQUISA E RAG,MVP,UC-124,use-cases/167-pesquisar-relacoes.md,Especificado
+UC-168,Combinar resultados de busca,PESQUISA E RAG,MVP,"UC-163, UC-165, UC-166, UC-167",use-cases/168-combinar-resultados-de-busca.md,Especificado
+UC-169,Invalidar índices obsoletos,PESQUISA E RAG,MVP,"UC-168, UC-070, UC-086",use-cases/169-invalidar-indices-obsoletos.md,Especificado
+UC-170,Reindexar revisão alterada,PESQUISA E RAG,MVP,UC-169,use-cases/170-reindexar-revisao-alterada.md,Especificado
+UC-171,Montar contexto autorizado,PESQUISA E RAG,MVP,"UC-168, UC-153",use-cases/171-montar-contexto-autorizado.md,Especificado
+UC-172,Configurar provedores permitidos,INTELIGÊNCIA ARTIFICIAL,MVP,"UC-021, UC-038",use-cases/172-configurar-provedores-permitidos.md,Especificado
+UC-173,Selecionar modelo por habilidade,INTELIGÊNCIA ARTIFICIAL,MVP,UC-172,use-cases/173-selecionar-modelo-por-habilidade.md,Especificado
+UC-174,Versionar prompts de skills,INTELIGÊNCIA ARTIFICIAL,MVP,UC-173,use-cases/174-versionar-prompts-de-skills.md,Especificado
+UC-175,Reservar orçamento de IA,INTELIGÊNCIA ARTIFICIAL,MVP,UC-173,use-cases/175-reservar-orcamento-de-ia.md,Especificado
+UC-176,Registrar consumo de IA,INTELIGÊNCIA ARTIFICIAL,MVP,"UC-175, UC-174",use-cases/176-registrar-consumo-de-ia.md,Especificado
+UC-177,Executar fallback autorizado,INTELIGÊNCIA ARTIFICIAL,MVP,UC-176,use-cases/177-executar-fallback-autorizado.md,Especificado
+UC-178,Consultar processamentos de IA,INTELIGÊNCIA ARTIFICIAL,MVP,"UC-023, UC-176",use-cases/178-consultar-processamentos-de-ia.md,Especificado
+UC-179,Cancelar processamento,INTELIGÊNCIA ARTIFICIAL,MVP,UC-178,use-cases/179-cancelar-processamento.md,Especificado
+UC-180,Interpretar intenção literária,INTELIGÊNCIA ARTIFICIAL,MVP,"UC-174, UC-171",use-cases/180-interpretar-intencao-literaria.md,Especificado
+UC-181,Planejar consulta de conhecimento,INTELIGÊNCIA ARTIFICIAL,MVP,UC-180,use-cases/181-planejar-consulta-de-conhecimento.md,Especificado
+UC-182,Criar conversa de assistência,INTELIGÊNCIA ARTIFICIAL,MVP,"UC-171, UC-176",use-cases/182-criar-conversa-de-assistencia.md,Especificado
+UC-183,Responder consulta literária,INTELIGÊNCIA ARTIFICIAL,MVP,"UC-182, UC-181, UC-177",use-cases/183-responder-consulta-literaria.md,Especificado
+UC-184,Consultar histórico de conversa,INTELIGÊNCIA ARTIFICIAL,MVP,UC-183,use-cases/184-consultar-historico-de-conversa.md,Especificado
+UC-185,Excluir conversa,INTELIGÊNCIA ARTIFICIAL,MVP,UC-184,use-cases/185-excluir-conversa.md,Especificado
+UC-186,Solicitar extração de cena,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-086, UC-178, UC-174",use-cases/186-solicitar-extracao-de-cena.md,Especificado
+UC-187,Extrair candidatos a entidade,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-186, UC-112",use-cases/187-extrair-candidatos-a-entidade.md,Especificado
+UC-188,Resolver candidatos existentes,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-187, UC-119, UC-135",use-cases/188-resolver-candidatos-existentes.md,Especificado
+UC-189,Sugerir aliases,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,UC-188,use-cases/189-sugerir-aliases.md,Especificado
+UC-190,Extrair atributos,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-188, UC-116",use-cases/190-extrair-atributos.md,Especificado
+UC-191,Extrair relacionamentos,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-188, UC-124",use-cases/191-extrair-relacionamentos.md,Especificado
+UC-192,Extrair eventos explícitos,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-188, UC-136",use-cases/192-extrair-eventos-explicitos.md,Especificado
+UC-193,Classificar categoria de evento,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-192, UC-137",use-cases/193-classificar-categoria-de-evento.md,Especificado
+UC-194,Inferir consequências narrativas,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-193, UC-138",use-cases/194-inferir-consequencias-narrativas.md,Especificado
+UC-195,Extrair referências temporais,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-192, UC-141",use-cases/195-extrair-referencias-temporais.md,Especificado
+UC-196,Extrair perspectivas,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-192, UC-142",use-cases/196-extrair-perspectivas.md,Especificado
+UC-197,Sugerir mudanças de estado,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-194, UC-143",use-cases/197-sugerir-mudancas-de-estado.md,Especificado
+UC-198,Extrair conhecimento de personagem,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-196, UC-144",use-cases/198-extrair-conhecimento-de-personagem.md,Especificado
+UC-199,Sugerir causalidade,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-194, UC-145",use-cases/199-sugerir-causalidade.md,Especificado
+UC-200,Encaminhar extrações à curadoria,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-189, UC-190, UC-191, UC-195, UC-197, UC-198, UC-199, UC-128",use-cases/200-encaminhar-extracoes-a-curadoria.md,Especificado
+UC-201,Marcar proposta desatualizada,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-200, UC-086",use-cases/201-marcar-proposta-desatualizada.md,Especificado
+UC-202,Reextrair trechos alterados,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-201, UC-170",use-cases/202-reextrair-trechos-alterados.md,Especificado
+UC-203,Detectar contradições,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,"UC-200, UC-152, UC-153",use-cases/203-detectar-contradicoes.md,Especificado
+UC-204,Consultar alertas de continuidade,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,UC-203,use-cases/204-consultar-alertas-de-continuidade.md,Especificado
+UC-205,Resolver alerta de continuidade,EXTRAÇÃO E INTELIGÊNCIA NARRATIVA,MVP,UC-204,use-cases/205-resolver-alerta-de-continuidade.md,Especificado
+UC-206,Explorar grafo de conhecimento,GRAFOS E PLANEJAMENTO,MVP,"UC-124, UC-112",use-cases/206-explorar-grafo-de-conhecimento.md,Especificado
+UC-207,Filtrar grafo,GRAFOS E PLANEJAMENTO,MVP,UC-206,use-cases/207-filtrar-grafo.md,Especificado
+UC-208,Expandir vizinhança do grafo,GRAFOS E PLANEJAMENTO,MVP,UC-207,use-cases/208-expandir-vizinhanca-do-grafo.md,Especificado
+UC-209,Inspecionar evidência no grafo,GRAFOS E PLANEJAMENTO,MVP,"UC-208, UC-127",use-cases/209-inspecionar-evidencia-no-grafo.md,Especificado
+UC-210,Criar relação pelo grafo,GRAFOS E PLANEJAMENTO,MVP,"UC-209, UC-124",use-cases/210-criar-relacao-pelo-grafo.md,Especificado
+UC-211,Criar plano narrativo,GRAFOS E PLANEJAMENTO,MVP,UC-053,use-cases/211-criar-plano-narrativo.md,Especificado
+UC-212,Adicionar item planejado,GRAFOS E PLANEJAMENTO,MVP,UC-211,use-cases/212-adicionar-item-planejado.md,Especificado
+UC-213,Editar item planejado,GRAFOS E PLANEJAMENTO,MVP,UC-212,use-cases/213-editar-item-planejado.md,Especificado
+UC-214,Visualizar quadro Kanban,GRAFOS E PLANEJAMENTO,MVP,UC-212,use-cases/214-visualizar-quadro-kanban.md,Especificado
+UC-215,Mover item no Kanban,GRAFOS E PLANEJAMENTO,MVP,UC-214,use-cases/215-mover-item-no-kanban.md,Especificado
+UC-216,Criar mapa mental,GRAFOS E PLANEJAMENTO,MVP,UC-211,use-cases/216-criar-mapa-mental.md,Especificado
+UC-217,Adicionar nó ao mapa,GRAFOS E PLANEJAMENTO,MVP,UC-216,use-cases/217-adicionar-no-ao-mapa.md,Especificado
+UC-218,Reposicionar nó,GRAFOS E PLANEJAMENTO,MVP,UC-217,use-cases/218-reposicionar-no.md,Especificado
+UC-219,Conectar nós do mapa,GRAFOS E PLANEJAMENTO,MVP,UC-217,use-cases/219-conectar-nos-do-mapa.md,Especificado
+UC-220,Remover nó do mapa,GRAFOS E PLANEJAMENTO,MVP,UC-219,use-cases/220-remover-no-do-mapa.md,Especificado
+UC-221,Vincular nó a entidade,GRAFOS E PLANEJAMENTO,MVP,"UC-217, UC-112",use-cases/221-vincular-no-a-entidade.md,Especificado
+UC-222,Criar fluxo narrativo,GRAFOS E PLANEJAMENTO,MVP,"UC-219, UC-212",use-cases/222-criar-fluxo-narrativo.md,Especificado
+UC-223,Adicionar ramificação narrativa,GRAFOS E PLANEJAMENTO,MVP,UC-222,use-cases/223-adicionar-ramificacao-narrativa.md,Especificado
+UC-224,Criar arco narrativo,GRAFOS E PLANEJAMENTO,MVP,"UC-211, UC-112",use-cases/224-criar-arco-narrativo.md,Especificado
+UC-225,Vincular etapa ao arco,GRAFOS E PLANEJAMENTO,MVP,"UC-224, UC-212",use-cases/225-vincular-etapa-ao-arco.md,Especificado
+UC-226,Vincular planejamento a acontecimento escrito,GRAFOS E PLANEJAMENTO,MVP,"UC-212, UC-136",use-cases/226-vincular-planejamento-a-acontecimento-escrito.md,Especificado
+UC-227,Cadastrar diretriz autoral,EDITORIAL,MVP,UC-036,use-cases/227-cadastrar-diretriz-autoral.md,Especificado
+UC-228,Cadastrar vocabulário autoral,EDITORIAL,MVP,UC-227,use-cases/228-cadastrar-vocabulario-autoral.md,Especificado
+UC-229,Solicitar revisão de trecho,EDITORIAL,MVP,"UC-086, UC-176, UC-227",use-cases/229-solicitar-revisao-de-trecho.md,Especificado
+UC-230,Revisar gramática,EDITORIAL,MVP,"UC-229, UC-174",use-cases/230-revisar-gramatica.md,Especificado
+UC-231,Revisar estilo,EDITORIAL,MVP,"UC-229, UC-228",use-cases/231-revisar-estilo.md,Especificado
+UC-232,Analisar ritmo narrativo,EDITORIAL,MVP,UC-229,use-cases/232-analisar-ritmo-narrativo.md,Especificado
+UC-233,Analisar diálogos,EDITORIAL,MVP,UC-229,use-cases/233-analisar-dialogos.md,Especificado
+UC-234,Analisar coerência de personagem,EDITORIAL,MVP,"UC-229, UC-152, UC-153",use-cases/234-analisar-coerencia-de-personagem.md,Especificado
+UC-235,Analisar estrutura narrativa,EDITORIAL,MVP,"UC-229, UC-225, UC-147",use-cases/235-analisar-estrutura-narrativa.md,Especificado
+UC-236,Emitir leitura crítica,EDITORIAL,MVP,UC-229,use-cases/236-emitir-leitura-critica.md,Especificado
+UC-237,Consultar sugestões editoriais,EDITORIAL,MVP,"UC-230, UC-231, UC-232, UC-233, UC-234, UC-235, UC-236",use-cases/237-consultar-sugestoes-editoriais.md,Especificado
+UC-238,Aceitar sugestão editorial,EDITORIAL,MVP,"UC-237, UC-086",use-cases/238-aceitar-sugestao-editorial.md,Especificado
+UC-239,Editar sugestão antes de aplicar,EDITORIAL,MVP,UC-237,use-cases/239-editar-sugestao-antes-de-aplicar.md,Especificado
+UC-240,Rejeitar sugestão editorial,EDITORIAL,MVP,UC-237,use-cases/240-rejeitar-sugestao-editorial.md,Especificado
+UC-241,Definir meta de escrita,REPORTES E PRODUTIVIDADE,MVP,UC-093,use-cases/241-definir-meta-de-escrita.md,Especificado
+UC-242,Visualizar evolução de escrita,REPORTES E PRODUTIVIDADE,MVP,"UC-241, UC-086",use-cases/242-visualizar-evolucao-de-escrita.md,Especificado
+UC-243,Visualizar tamanho dos capítulos,REPORTES E PRODUTIVIDADE,MVP,UC-093,use-cases/243-visualizar-tamanho-dos-capitulos.md,Especificado
+UC-244,Visualizar presença de personagens,REPORTES E PRODUTIVIDADE,MVP,UC-121,use-cases/244-visualizar-presenca-de-personagens.md,Especificado
+UC-245,Visualizar distribuição de eventos,REPORTES E PRODUTIVIDADE,MVP,UC-139,use-cases/245-visualizar-distribuicao-de-eventos.md,Especificado
+UC-246,Visualizar pendências de curadoria,REPORTES E PRODUTIVIDADE,MVP,UC-128,use-cases/246-visualizar-pendencias-de-curadoria.md,Especificado
+UC-247,Visualizar mistérios abertos,REPORTES E PRODUTIVIDADE,MVP,UC-150,use-cases/247-visualizar-misterios-abertos.md,Especificado
+UC-248,Visualizar frequência de palavras,REPORTES E PRODUTIVIDADE,MVP,UC-085,use-cases/248-visualizar-frequencia-de-palavras.md,Especificado
+UC-249,Visualizar proporção diálogo/narração,REPORTES E PRODUTIVIDADE,MVP,UC-085,use-cases/249-visualizar-proporcao-dialogo-narracao.md,Especificado
+UC-250,Visualizar tensão narrativa estimada,REPORTES E PRODUTIVIDADE,MVP,UC-232,use-cases/250-visualizar-tensao-narrativa-estimada.md,Especificado
+UC-251,Visualizar consumo de IA,REPORTES E PRODUTIVIDADE,MVP,UC-176,use-cases/251-visualizar-consumo-de-ia.md,Especificado
+UC-252,Consultar auditoria do workspace,OPERAÇÃO E PRIVACIDADE,MVP,"UC-038, UC-129",use-cases/252-consultar-auditoria-do-workspace.md,Especificado
+UC-253,Exibir notificações de processamento,OPERAÇÃO E PRIVACIDADE,MVP,UC-178,use-cases/253-exibir-notificacoes-de-processamento.md,Especificado
+UC-254,Marcar notificação lida,OPERAÇÃO E PRIVACIDADE,MVP,UC-253,use-cases/254-marcar-notificacao-lida.md,Especificado
+UC-255,Exportar dados do usuário,OPERAÇÃO E PRIVACIDADE,MVP,"UC-064, UC-094, UC-184, UC-252",use-cases/255-exportar-dados-do-usuario.md,Especificado
+UC-256,Solicitar exclusão de conta,OPERAÇÃO E PRIVACIDADE,MVP,UC-255,use-cases/256-solicitar-exclusao-de-conta.md,Especificado
+UC-257,Executar exclusão autorizada,OPERAÇÃO E PRIVACIDADE,MVP,"UC-256, UC-074, UC-169",use-cases/257-executar-exclusao-autorizada.md,Especificado
+UC-258,Consultar saúde operacional,OPERAÇÃO E PRIVACIDADE,MVP,"UC-027, UC-038",use-cases/258-consultar-saude-operacional.md,Especificado
+UC-259,Validar isolamento funcional antes de release,OPERAÇÃO E PRIVACIDADE,MVP,"UC-257, UC-183, UC-210, UC-238, UC-251",use-cases/259-validar-isolamento-funcional-antes-de-release.md,Especificado
+UC-260,Publicar ambiente de homologação,OPERAÇÃO E PRIVACIDADE,MVP,"UC-259, UC-028",use-cases/260-publicar-ambiente-de-homologacao.md,Especificado
+UC-261,Cadastrar plano comercial,FUTURO E COMERCIAL,POSTERIOR,"UC-258, UC-072",use-cases/261-cadastrar-plano-comercial.md,Especificado
+UC-262,Atribuir plano ao workspace,FUTURO E COMERCIAL,POSTERIOR,UC-261,use-cases/262-atribuir-plano-ao-workspace.md,Especificado
+UC-263,Registrar créditos de IA,FUTURO E COMERCIAL,POSTERIOR,"UC-262, UC-176",use-cases/263-registrar-creditos-de-ia.md,Especificado
+UC-264,Configurar chave própria de IA,FUTURO E COMERCIAL,POSTERIOR,"UC-172, UC-262",use-cases/264-configurar-chave-propria-de-ia.md,Especificado
+UC-265,Iniciar assinatura,FUTURO E COMERCIAL,POSTERIOR,UC-262,use-cases/265-iniciar-assinatura.md,Especificado
+UC-266,Processar evento de pagamento,FUTURO E COMERCIAL,POSTERIOR,UC-265,use-cases/266-processar-evento-de-pagamento.md,Especificado
+UC-267,Consultar assinatura,FUTURO E COMERCIAL,POSTERIOR,UC-266,use-cases/267-consultar-assinatura.md,Especificado
+UC-268,Cancelar renovação,FUTURO E COMERCIAL,POSTERIOR,UC-267,use-cases/268-cancelar-renovacao.md,Especificado
+UC-269,Instalar aplicação PWA,FUTURO E COMERCIAL,POSTERIOR,UC-044,use-cases/269-instalar-aplicacao-pwa.md,Especificado
+UC-270,Editar rascunho offline,FUTURO E COMERCIAL,POSTERIOR,"UC-088, UC-269",use-cases/270-editar-rascunho-offline.md,Especificado
+UC-271,Adaptar navegação móvel,FUTURO E COMERCIAL,POSTERIOR,UC-044,use-cases/271-adaptar-navegacao-movel.md,Especificado
+UC-272,Editar cena colaborativamente,FUTURO E COMERCIAL,POSTERIOR,"UC-086, UC-038",use-cases/272-editar-cena-colaborativamente.md,Especificado
+UC-273,Publicar produção,FUTURO E COMERCIAL,POSTERIOR,UC-260,use-cases/273-publicar-producao.md,Especificado

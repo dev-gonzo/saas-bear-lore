@@ -1,0 +1,11 @@
+# Segredos e configurações locais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Arquivos locais de ferramentas
+.idea/
+.vscode/
+.DS_Store
