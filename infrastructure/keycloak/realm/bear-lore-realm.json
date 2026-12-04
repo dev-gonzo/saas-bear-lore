@@ -1,0 +1,15 @@
+{
+  "realm": "bear-lore",
+  "enabled": true,
+  "displayName": "Bear Lore",
+  "roles": { "realm": [{ "name": "platform-admin" }, { "name": "member" }] },
+  "clients": [{
+    "clientId": "bear-lore-bff",
+    "enabled": true,
+    "publicClient": false,
+    "standardFlowEnabled": true,
+    "redirectUris": ["http://localhost:8080/auth/callback"],
+    "webOrigins": ["http://localhost:8080"]
+  }],
+  "users": [{ "username": "writer-fixture", "enabled": false }]
+}

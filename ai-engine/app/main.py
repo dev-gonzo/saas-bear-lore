@@ -1,0 +1,32 @@
+from datetime import UTC, datetime
+
+from fastapi import FastAPI, HTTPException
+
+from app.config import get_settings
+from app.gateway import GatewayError, LiteLLMClient
+from app.schemas import HealthStatus, MockCompletionRequest, MockCompletionResponse
+
+settings = get_settings()
+app = FastAPI(title="Bear Lore AI Engine", version="0.1.0", docs_url=None, redoc_url=None)
+gateway = LiteLLMClient(settings)
+
+
+@app.get("/health/live", response_model=HealthStatus)
+def live() -> HealthStatus:
+    return HealthStatus(status="ok", service=settings.service_name, timestamp=datetime.now(UTC))
+
+
+@app.get("/health/ready", response_model=HealthStatus)
+def ready() -> HealthStatus:
+    return HealthStatus(status="ok", service=settings.service_name, timestamp=datetime.now(UTC), checks={"mode": settings.ai_engine_mode})
+
+
+@app.post("/internal/technical/mock-completion", response_model=MockCompletionResponse)
+def mock_completion(request: MockCompletionRequest) -> MockCompletionResponse:
+    if settings.ai_engine_mode != "mock":
+        raise HTTPException(status_code=503, detail="live mode is disabled")
+    try:
+        result = gateway.complete_mock(request.prompt)
+    except GatewayError as error:
+        raise HTTPException(status_code=503, detail="gateway unavailable") from error
+    return MockCompletionResponse(output=result.output, model=result.model, latency_ms=result.latency_ms, retries=result.retries)

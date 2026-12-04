@@ -1,6 +1,7 @@
 # Segredos e configurações locais
 .env
 .env.*
+usuario-teste.txt
 !.env.example
 *.pem
 *.key

@@ -1,0 +1,6 @@
+@use 'bootstrap/scss/bootstrap';
+@use '@coreui/coreui/scss/coreui';
+
+:root { color-scheme: light; }
+body { background: var(--cui-tertiary-bg, #f5f7fa); }
+.app-shell { max-width: 56rem; }

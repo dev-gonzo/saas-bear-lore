@@ -6,7 +6,7 @@ Plataforma SaaS online de assistência à escrita: planejamento, pesquisa, manus
 ## 2. Regras obrigatórias para agentes
 - Ler este arquivo, o caso de uso e seus predecessores antes de alterar código. Trabalhar apenas no escopo do card; registrar decisões em ADRs e atualizar o card/PR. Não inventar requisitos nem criar serviços adicionais sem aprovação.
 - Não criar testes unitários, TDD ou metas de cobertura. Validar compilação, lint, tipos, contratos, migrations, health checks e smoke checks de comunicação. Não executar chamadas pagas de IA por padrão. Não declarar validações que não foram executadas.
-- Não usar Tailwind. Priorizar dependências gratuitas para uso comercial; verificar licença e compatibilidade, fixar versões e lockfiles. Não usar tags latest. Não inserir segredos, manuscritos reais ou dados pessoais em Git, fixtures ou logs.
+- Não usar Tailwind. Priorizar dependências gratuitas para uso comercial; verificar licença e compatibilidade, fixar versões e lockfiles. Não usar tags latest, exceto LiteLLM em desenvolvimento local até que uma versão compatível seja homologada; produção deve usar digest ou versão fixada. Não inserir segredos, manuscritos reais ou dados pessoais em Git, fixtures ou logs.
 - Spec-Driven Development, Contract-First, BFF. GitHub Projects e Issues para cards; GitHub Actions para CI/CD; Figma para design. Branch por card, PR com critérios de aceite e evidências. MCP para GitHub, Figma e Playwright quando disponível; gh/GraphQL como alternativa para Projects. Permissões mínimas e aprovação para ações externas sensíveis.
 - AGENTS.md é fonte comum; CLAUDE.md pode apontar para ele. Especificações e contratos versionados são fontes oficiais; divergências exigem decisão registrada. Não duplicar regras de negócio.
 - Casos de uso permanecem em `use-cases/` enquanto estiverem somente especificados ou em andamento. Após a implementação estar concluída e suas validações aplicáveis terem sido realmente executadas e registradas, mover o respectivo arquivo para `implementado/`, preservando o nome e atualizando backlog, referências e card/PR. Nunca mover casos sem implementação validada.
@@ -29,13 +29,13 @@ Organização GitHub a definir; repositórios propostos: bear-lore-frontend, bea
 | Banco | PostgreSQL + pgvector, FTS |
 | Cache e filas | Redis |
 | Identidade | Keycloak, OIDC |
-| Storage | MinIO local, DigitalOcean Spaces produção |
+| Storage | SeaweedFS local, DigitalOcean Spaces produção |
 | Proxy | Nginx |
 | Contratos | OpenAPI, JSON Schema, REST, SSE |
 | Design | Figma |
 | Infra | Docker Compose, DigitalOcean, GitHub Actions |
 
-Propostas técnicas a validar antes de fixar: Chi, pgx/sqlc, Goose, uv, Transloco, Scalar, slog/structlog, OpenTelemetry, Langfuse, ClamAV, Apache Tika, Mailpit, Terraform, Firecrawl/provedor de busca, Pandoc, Resend. Neo4j, Yjs, Kubernetes, pagamentos e colaboração em tempo real ficam fora da fundação. Não introduzir ECharts ou Tailwind. Avaliar licenças do MinIO e ferramentas complementares e compatibilidade das versões; nenhuma versão foi verificada nesta documentação.
+Propostas técnicas a validar antes de fixar: Chi, pgx/sqlc, Goose, uv, Transloco, Scalar, slog/structlog, OpenTelemetry, Langfuse, ClamAV, Apache Tika, Mailpit, Terraform, Firecrawl/provedor de busca, Pandoc, Resend. Neo4j, Yjs, Kubernetes, pagamentos e colaboração em tempo real ficam fora da fundação. Avaliar licenças e compatibilidade das versões das ferramentas complementares; nenhuma versão foi verificada nesta documentação.
 
 ## 5. Comunicação e propriedade dos dados
 - Browser → Nginx → SPA estática ou BFF (REST/SSE). OIDC usa redirecionamento ao Keycloak. BFF é cliente confidencial, Authorization Code + PKCE, sessão server-side, cookie HttpOnly/Secure em HTTPS, SameSite e proteção CSRF; tokens nunca no localStorage. Configuração HTTP local somente se explicitamente isolada; preferir HTTPS local.

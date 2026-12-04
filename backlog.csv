@@ -2,24 +2,24 @@
 UC-001,Governança e repositórios,Fundação,Fundação,Nenhuma,implementado/001-governanca-e-repositorios.md,Implementado
 UC-002,Contratos e convenções,Fundação,Fundação,UC-001,implementado/002-contratos-e-convencoes.md,Implementado
 UC-003,Docker Compose base,Fundação,Fundação,"UC-001, UC-002",implementado/003-docker-compose-base.md,Implementado
-UC-004,PostgreSQL e pgvector,Fundação,Fundação,UC-003,use-cases/004-postgresql-e-pgvector.md,Especificado
-UC-005,Redis,Fundação,Fundação,UC-003,use-cases/005-redis.md,Especificado
-UC-006,MinIO e buckets,Fundação,Fundação,UC-003,use-cases/006-minio-e-buckets.md,Especificado
-UC-007,Mailpit local,Fundação,Fundação,UC-003,use-cases/007-mailpit-local.md,Especificado
-UC-008,Keycloak independente,Fundação,Fundação,"UC-004, UC-007",use-cases/008-keycloak-independente.md,Especificado
-UC-009,LiteLLM Gateway independente,Fundação,Fundação,"UC-003, UC-004",use-cases/009-litellm-gateway-independente.md,Especificado
-UC-010,Core API — bootstrap,Fundação,Fundação,"UC-002, UC-004",use-cases/010-core-api-bootstrap.md,Especificado
-UC-011,BFF — bootstrap,Fundação,Fundação,"UC-002, UC-003",use-cases/011-bff-bootstrap.md,Especificado
-UC-012,AI Engine — bootstrap,Fundação,Fundação,"UC-002, UC-003",use-cases/012-ai-engine-bootstrap.md,Especificado
-UC-013,Worker — bootstrap,Fundação,Fundação,"UC-005, UC-012",use-cases/013-worker-bootstrap.md,Especificado
-UC-014,Frontend — bootstrap,Fundação,Fundação,"UC-002, UC-003",use-cases/014-frontend-bootstrap.md,Especificado
-UC-015,Nginx e roteamento local,Fundação,Fundação,"UC-008, UC-011, UC-014",use-cases/015-nginx-e-roteamento-local.md,Especificado
-UC-016,Integração OIDC e sessões,Fundação,Fundação,"UC-005, UC-008, UC-011, UC-015",use-cases/016-integracao-oidc-e-sessoes.md,Especificado
-UC-017,Integração BFF e Core API,Fundação,Fundação,"UC-010, UC-011, UC-016",use-cases/017-integracao-bff-e-core-api.md,Especificado
-UC-018,Fundação multi-tenant,Fundação,Fundação,"UC-004, UC-016, UC-017",use-cases/018-fundacao-multi-tenant.md,Especificado
-UC-019,Fundação Artifact Management,Fundação,Fundação,"UC-006, UC-010, UC-018",use-cases/019-fundacao-artifact-management.md,Especificado
-UC-020,Quarentena e extração documental,Fundação,Fundação,UC-019,use-cases/020-quarentena-e-extracao-documental.md,Especificado
-UC-021,Integração AI Engine e Gateway,Fundação,Fundação,"UC-009, UC-012",use-cases/021-integracao-ai-engine-e-gateway.md,Especificado
+UC-004,PostgreSQL e pgvector,Fundação,Fundação,UC-003,implementado/004-postgresql-e-pgvector.md,Implementado
+UC-005,Redis,Fundação,Fundação,UC-003,implementado/005-redis.md,Implementado
+UC-006,SeaweedFS e buckets,Fundação,Fundação,UC-003,implementado/006-seaweedfs-e-buckets.md,Implementado
+UC-007,Mailpit local,Fundação,Fundação,UC-003,implementado/007-mailpit-local.md,Implementado
+UC-008,Keycloak independente,Fundação,Fundação,"UC-004, UC-007",implementado/008-keycloak-independente.md,Implementado
+UC-009,LiteLLM Gateway independente,Fundação,Fundação,"UC-003, UC-004",implementado/009-litellm-gateway-independente.md,Implementado
+UC-010,Core API — bootstrap,Fundação,Fundação,"UC-002, UC-004",implementado/010-core-api-bootstrap.md,Implementado
+UC-011,BFF — bootstrap,Fundação,Fundação,"UC-002, UC-003",implementado/011-bff-bootstrap.md,Implementado
+UC-012,AI Engine — bootstrap,Fundação,Fundação,"UC-002, UC-003",implementado/012-ai-engine-bootstrap.md,Implementado
+UC-013,Worker — bootstrap,Fundação,Fundação,"UC-005, UC-012",implementado/013-worker-bootstrap.md,Implementado
+UC-014,Frontend — bootstrap,Fundação,Fundação,"UC-002, UC-003",implementado/014-frontend-bootstrap.md,Implementado
+UC-015,Nginx e roteamento local,Fundação,Fundação,"UC-008, UC-011, UC-014",implementado/015-nginx-e-roteamento-local.md,Implementado
+UC-016,Integração OIDC e sessões,Fundação,Fundação,"UC-005, UC-008, UC-011, UC-015",implementado/016-integracao-oidc-e-sessoes.md,Implementado
+UC-017,Integração BFF e Core API,Fundação,Fundação,"UC-010, UC-011, UC-016",implementado/017-integracao-bff-e-core-api.md,Implementado
+UC-018,Fundação multi-tenant,Fundação,Fundação,"UC-004, UC-016, UC-017",implementado/018-fundacao-multi-tenant.md,Implementado
+UC-019,Fundação Artifact Management,Fundação,Fundação,"UC-006, UC-010, UC-018",implementado/019-fundacao-artifact-management.md,Implementado
+UC-020,Quarentena e extração documental,Fundação,Fundação,UC-019,implementado/020-quarentena-e-extracao-documental.md,Implementado
+UC-021,Integração AI Engine e Gateway,Fundação,Fundação,"UC-009, UC-012",implementado/021-integracao-ai-engine-e-gateway.md,Implementado
 UC-022,"Integração Core, BFF e AI Engine",Fundação,Fundação,"UC-017, UC-018, UC-019, UC-021",use-cases/022-integracao-core-bff-e-ai-engine.md,Especificado
 UC-023,Integração jobs e callbacks,Fundação,Fundação,"UC-013, UC-022",use-cases/023-integracao-jobs-e-callbacks.md,Especificado
 UC-024,Fundação RAG e pesquisa,Fundação,Fundação,"UC-018, UC-019, UC-021, UC-023",use-cases/024-fundacao-rag-e-pesquisa.md,Especificado

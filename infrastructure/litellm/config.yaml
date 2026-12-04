@@ -1,0 +1,10 @@
+model_list:
+  - model_name: bear-lore-mock
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: none
+      mock_response: resposta mock Bear Lore
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  drop_params: true

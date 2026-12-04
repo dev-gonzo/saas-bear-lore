@@ -16,7 +16,7 @@ O projeto Compose é único e se chama `bear-lore`. Nesta etapa o arquivo apenas
 | `http://localhost:8080` | Origem única da aplicação (SPA e BFF, posteriormente Nginx) |
 | `http://localhost:8081` | Identidade/OIDC local |
 
-PostgreSQL, Redis, MinIO, LiteLLM, Core API, AI Engine e worker não publicarão portas por padrão. Serviços internos devem ser resolvidos pelo DNS do Docker, nunca por `localhost` no navegador.
+PostgreSQL, Redis, SeaweedFS, LiteLLM, Core API, AI Engine e worker não publicarão portas por padrão. Serviços internos devem ser resolvidos pelo DNS do Docker, nunca por `localhost` no navegador.
 
 ## Dados, health e logs
 

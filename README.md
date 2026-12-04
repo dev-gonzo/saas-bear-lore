@@ -9,24 +9,24 @@ Leia [AGENTS.md](AGENTS.md) primeiro. Cada caso é uma especificação, não uma
 | UC-001 | [Governança e repositórios](implementado/001-governanca-e-repositorios.md) | Nenhuma |
 | UC-002 | [Contratos e convenções](implementado/002-contratos-e-convencoes.md) | UC-001 |
 | UC-003 | [Docker Compose base](implementado/003-docker-compose-base.md) | UC-001, UC-002 |
-| UC-004 | [PostgreSQL e pgvector](use-cases/004-postgresql-e-pgvector.md) | UC-003 |
-| UC-005 | [Redis](use-cases/005-redis.md) | UC-003 |
-| UC-006 | [MinIO e buckets](use-cases/006-minio-e-buckets.md) | UC-003 |
-| UC-007 | [Mailpit local](use-cases/007-mailpit-local.md) | UC-003 |
-| UC-008 | [Keycloak independente](use-cases/008-keycloak-independente.md) | UC-004, UC-007 |
-| UC-009 | [LiteLLM Gateway independente](use-cases/009-litellm-gateway-independente.md) | UC-003, UC-004 |
-| UC-010 | [Core API — bootstrap](use-cases/010-core-api-bootstrap.md) | UC-002, UC-004 |
-| UC-011 | [BFF — bootstrap](use-cases/011-bff-bootstrap.md) | UC-002, UC-003 |
-| UC-012 | [AI Engine — bootstrap](use-cases/012-ai-engine-bootstrap.md) | UC-002, UC-003 |
-| UC-013 | [Worker — bootstrap](use-cases/013-worker-bootstrap.md) | UC-005, UC-012 |
-| UC-014 | [Frontend — bootstrap](use-cases/014-frontend-bootstrap.md) | UC-002, UC-003 |
-| UC-015 | [Nginx e roteamento local](use-cases/015-nginx-e-roteamento-local.md) | UC-008, UC-011, UC-014 |
-| UC-016 | [Integração OIDC e sessões](use-cases/016-integracao-oidc-e-sessoes.md) | UC-005, UC-008, UC-011, UC-015 |
-| UC-017 | [Integração BFF e Core API](use-cases/017-integracao-bff-e-core-api.md) | UC-010, UC-011, UC-016 |
-| UC-018 | [Fundação multi-tenant](use-cases/018-fundacao-multi-tenant.md) | UC-004, UC-016, UC-017 |
-| UC-019 | [Fundação Artifact Management](use-cases/019-fundacao-artifact-management.md) | UC-006, UC-010, UC-018 |
-| UC-020 | [Quarentena e extração documental](use-cases/020-quarentena-e-extracao-documental.md) | UC-019 |
-| UC-021 | [Integração AI Engine e Gateway](use-cases/021-integracao-ai-engine-e-gateway.md) | UC-009, UC-012 |
+| UC-004 | [PostgreSQL e pgvector](implementado/004-postgresql-e-pgvector.md) | UC-003 |
+| UC-005 | [Redis](implementado/005-redis.md) | UC-003 |
+| UC-006 | [SeaweedFS e buckets](implementado/006-seaweedfs-e-buckets.md) | UC-003 |
+| UC-007 | [Mailpit local](implementado/007-mailpit-local.md) | UC-003 |
+| UC-008 | [Keycloak independente](implementado/008-keycloak-independente.md) | UC-004, UC-007 |
+| UC-009 | [LiteLLM Gateway independente](implementado/009-litellm-gateway-independente.md) | UC-003, UC-004 |
+| UC-010 | [Core API — bootstrap](implementado/010-core-api-bootstrap.md) | UC-002, UC-004 |
+| UC-011 | [BFF — bootstrap](implementado/011-bff-bootstrap.md) | UC-002, UC-003 |
+| UC-012 | [AI Engine — bootstrap](implementado/012-ai-engine-bootstrap.md) | UC-002, UC-003 |
+| UC-013 | [Worker — bootstrap](implementado/013-worker-bootstrap.md) | UC-005, UC-012 |
+| UC-014 | [Frontend — bootstrap](implementado/014-frontend-bootstrap.md) | UC-002, UC-003 |
+| UC-015 | [Nginx e roteamento local](implementado/015-nginx-e-roteamento-local.md) | UC-008, UC-011, UC-014 |
+| UC-016 | [Integração OIDC e sessões](implementado/016-integracao-oidc-e-sessoes.md) | UC-005, UC-008, UC-011, UC-015 |
+| UC-017 | [Integração BFF e Core API](implementado/017-integracao-bff-e-core-api.md) | UC-010, UC-011, UC-016 |
+| UC-018 | [Fundação multi-tenant](implementado/018-fundacao-multi-tenant.md) | UC-004, UC-016, UC-017 |
+| UC-019 | [Fundação Artifact Management](implementado/019-fundacao-artifact-management.md) | UC-006, UC-010, UC-018 |
+| UC-020 | [Quarentena e extração documental](implementado/020-quarentena-e-extracao-documental.md) | UC-019 |
+| UC-021 | [Integração AI Engine e Gateway](implementado/021-integracao-ai-engine-e-gateway.md) | UC-009, UC-012 |
 | UC-022 | [Integração Core, BFF e AI Engine](use-cases/022-integracao-core-bff-e-ai-engine.md) | UC-017, UC-018, UC-019, UC-021 |
 | UC-023 | [Integração jobs e callbacks](use-cases/023-integracao-jobs-e-callbacks.md) | UC-013, UC-022 |
 | UC-024 | [Fundação RAG e pesquisa](use-cases/024-fundacao-rag-e-pesquisa.md) | UC-018, UC-019, UC-021, UC-023 |
