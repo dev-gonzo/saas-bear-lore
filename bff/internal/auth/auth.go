@@ -21,8 +21,11 @@ const flowCookie = "bear_lore_oidc_flow"
 const csrfCookie = "bear_lore_csrf"
 
 type Session struct {
-	Subject string `json:"subject"`
-	CSRF    string `json:"csrf"`
+	Subject     string `json:"subject"`
+	CSRF        string `json:"csrf"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 type flow struct {
 	State    string `json:"state"`
@@ -54,11 +57,24 @@ func New(ctx context.Context, cfg config.Config) (*Manager, error) {
 }
 func (m *Manager) Close() error { return m.redis.Close() }
 func (m *Manager) Login(w http.ResponseWriter, r *http.Request) {
+	m.login(w, r, false)
+}
+func (m *Manager) Register(w http.ResponseWriter, r *http.Request) {
+	m.login(w, r, true)
+}
+func (m *Manager) login(w http.ResponseWriter, r *http.Request, register bool) {
 	state := random()
 	verifier := random()
 	raw, _ := json.Marshal(flow{State: state, Verifier: verifier})
 	m.writeCookie(w, flowCookie, base64.RawURLEncoding.EncodeToString(raw), true, 300)
-	http.Redirect(w, r, m.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	authorizationURL := m.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
+	if register {
+		// Keycloak exposes registration through its own OIDC endpoint. Using an
+		// action parameter can be rejected when the authentication flow has no
+		// application-initiated-action configuration.
+		authorizationURL = strings.Replace(authorizationURL, "/protocol/openid-connect/auth?", "/protocol/openid-connect/registrations?", 1)
+	}
+	http.Redirect(w, r, authorizationURL, http.StatusFound)
 }
 func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) error {
 	cookie, err := r.Cookie(flowCookie)
@@ -87,13 +103,15 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) error {
 	}
 	var claims struct {
 		Subject string `json:"sub"`
+		Name    string `json:"name"`
+		Email   string `json:"email"`
 	}
 	if err := idToken.Claims(&claims); err != nil || claims.Subject == "" {
 		return fmt.Errorf("invalid id token claims")
 	}
 	sessionID := random()
 	csrf := random()
-	payload, _ := json.Marshal(Session{Subject: claims.Subject, CSRF: csrf})
+	payload, _ := json.Marshal(Session{Subject: claims.Subject, CSRF: csrf, Name: claims.Name, Email: claims.Email})
 	if err := m.redis.Set(r.Context(), "session:"+sessionID, payload, m.cfg.SessionTTL).Err(); err != nil {
 		return fmt.Errorf("store session: %w", err)
 	}
@@ -116,6 +134,26 @@ func (m *Manager) Session(r *http.Request) (Session, string, error) {
 		return Session{}, "", fmt.Errorf("unauthenticated")
 	}
 	return session, cookie.Value, nil
+}
+func (m *Manager) UpdateWorkspace(ctx context.Context, sessionID, workspaceID string) error {
+	raw, err := m.redis.Get(ctx, "session:"+sessionID).Bytes()
+	if err != nil {
+		return fmt.Errorf("load session: %w", err)
+	}
+	var session Session
+	if err := json.Unmarshal(raw, &session); err != nil {
+		return fmt.Errorf("decode session: %w", err)
+	}
+	ttl, err := m.redis.TTL(ctx, "session:"+sessionID).Result()
+	if err != nil || ttl <= 0 {
+		return fmt.Errorf("session expiry unavailable")
+	}
+	session.WorkspaceID = workspaceID
+	updated, err := json.Marshal(session)
+	if err != nil {
+		return fmt.Errorf("encode session: %w", err)
+	}
+	return m.redis.Set(ctx, "session:"+sessionID, updated, ttl).Err()
 }
 func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) error {
 	session, id, err := m.Session(r)

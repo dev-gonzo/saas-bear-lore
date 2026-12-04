@@ -1,13 +1,13 @@
-# UC-038 — Definir papéis de workspace
+# UC-036 — Selecionar workspace ativo
 
 **Épico:** IDENTIDADE E WORKSPACES  
 **Release:** MVP  
-**Dependências diretas:** UC-036  
-**Componentes:** Core API  
-**Estado:** especificado, não implementado.
+**Dependências diretas:** UC-035  
+**Componentes:** Frontend / BFF / Core API / contracts  
+**Estado:** implementado.
 
 ## Objetivo único
-Definir OWNER, EDITOR, REVIEWER e VIEWER com matriz de capacidades.
+Validar associação antes de trocar contexto da sessão.
 
 ## Pré-condições e autorização
 - Dependências concluídas e contratos existentes consultados.
@@ -15,13 +15,13 @@ Definir OWNER, EDITOR, REVIEWER e VIEWER com matriz de capacidades.
 - Utilizar dados fictícios e ambiente Compose `bear-lore`.
 
 ## Contrato e dados
-Operação proposta: `Core: política RBAC`.
+Operação proposta: `PUT /session/workspace`.
 
-Versionar o contrato interno ou configuração correspondente; não criar endpoint público sem necessidade. O nome da rota é uma proposta: reconciliar com os contratos já existentes antes de codificar, sem duplicar operações. Persistir somente os dados necessários ao objetivo; migrations aditivas e reversibilidade documentada quando houver alteração de schema.
+Definir OpenAPI para a operação indicada; BFF expõe contrato de UI e Core valida regras. Usar erros padronizados, paginação quando aplicável e versão esperada em mutações concorrentes. O nome da rota é uma proposta: reconciliar com os contratos já existentes antes de codificar, sem duplicar operações. Persistir somente os dados necessários ao objetivo; migrations aditivas e reversibilidade documentada quando houver alteração de schema.
 
 ## Fluxo principal
 1. Receber a ação ou evento descrito no objetivo e validar entrada e contexto.
-2. Executar exclusivamente a operação `Core: política RBAC`, respeitando as regras do objetivo.
+2. Executar exclusivamente a operação `PUT /session/workspace`, respeitando as regras do objetivo.
 3. Retornar ou persistir o resultado autorizado, com estado explícito; apresentar confirmação ou erro quando houver interface.
 4. Registrar evidência da execução sem expor conteúdo privado.
 
@@ -31,7 +31,7 @@ Versionar o contrato interno ou configuração correspondente; não criar endpoi
 - Conflito de versão, falha externa ou repetição: preservar estado anterior e aplicar a política de idempotência/retry pertinente; não declarar sucesso falso.
 
 ## Critérios de aceite
-- **Funcional:** Operação sem capacidade é negada no Core mesmo com sessão válida.
+- **Funcional:** ID alheio é negado e contexto anterior permanece.
 - **Segurança:** executar cenário de acesso indevido quando aplicável, com dois usuários/workspaces fictícios; não confiar em IDs enviados pelo cliente.
 - **Regressão:** funcionalidade predecessora continua utilizável; build, lint, tipos, contrato e migrations aplicáveis passam.
 - **Custo:** nenhuma chamada paga por padrão; se houver IA, validar com fixture mock e registrar versão de skill/modelo.
@@ -41,3 +41,10 @@ Código e configuração estritamente necessários à operação; contrato/migra
 
 ## Fora do escopo
 Outras operações CRUD, novas skills, novos serviços, refatorações gerais, testes unitários, Tailwind e funcionalidades de casos posteriores. Não contratar infraestrutura nem executar ações externas pagas sem autorização.
+
+## Implementação
+
+- O BFF expõe `PUT /api/session/workspace` com sessão server-side e proteção CSRF.
+- O Core valida a associação do sujeito autenticado ao `workspaceId` solicitado antes de qualquer alteração de sessão.
+- Apenas uma seleção autorizada atualiza `workspaceId` no registro opaco da sessão Redis, preservando o TTL existente.
+- A SPA envia a seleção pelo seletor de workspace e só altera o estado visual após receber a confirmação do BFF.

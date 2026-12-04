@@ -27,14 +27,14 @@ Leia [AGENTS.md](AGENTS.md) primeiro. Cada caso é uma especificação, não uma
 | UC-019 | [Fundação Artifact Management](implementado/019-fundacao-artifact-management.md) | UC-006, UC-010, UC-018 |
 | UC-020 | [Quarentena e extração documental](implementado/020-quarentena-e-extracao-documental.md) | UC-019 |
 | UC-021 | [Integração AI Engine e Gateway](implementado/021-integracao-ai-engine-e-gateway.md) | UC-009, UC-012 |
-| UC-022 | [Integração Core, BFF e AI Engine](use-cases/022-integracao-core-bff-e-ai-engine.md) | UC-017, UC-018, UC-019, UC-021 |
-| UC-023 | [Integração jobs e callbacks](use-cases/023-integracao-jobs-e-callbacks.md) | UC-013, UC-022 |
-| UC-024 | [Fundação RAG e pesquisa](use-cases/024-fundacao-rag-e-pesquisa.md) | UC-018, UC-019, UC-021, UC-023 |
-| UC-025 | [Integração SPA e BFF](use-cases/025-integracao-spa-e-bff.md) | UC-014, UC-015, UC-016, UC-022 |
-| UC-026 | [Figma e Design System](use-cases/026-figma-e-design-system.md) | UC-001, UC-014 |
-| UC-027 | [Observabilidade e backups](use-cases/027-observabilidade-e-backups.md) | UC-004, UC-005, UC-006, UC-008, UC-023 |
-| UC-028 | [CI/CD e configuração DigitalOcean](use-cases/028-ci-cd-e-configuracao-digitalocean.md) | UC-001, UC-002, UC-025, UC-027 |
-| UC-029 | [Homologação da fundação](use-cases/029-homologacao-da-fundacao.md) | UC-020, UC-024, UC-025, UC-026, UC-028 |
+| UC-022 | [Integração Core, BFF e AI Engine](implementado/022-integracao-core-bff-e-ai-engine.md) | UC-017, UC-018, UC-019, UC-021 |
+| UC-023 | [Integração jobs e callbacks](implementado/023-integracao-jobs-e-callbacks.md) | UC-013, UC-022 |
+| UC-024 | [Fundação RAG e pesquisa](implementado/024-fundacao-rag-e-pesquisa.md) | UC-018, UC-019, UC-021, UC-023 |
+| UC-025 | [Integração SPA e BFF](implementado/025-integracao-spa-e-bff.md) | UC-014, UC-015, UC-016, UC-022 |
+| UC-026 | [Figma e Design System](implementado/026-figma-e-design-system.md) | UC-001, UC-014 |
+| UC-027 | [Observabilidade e backups](implementado/027-observabilidade-e-backups.md) | UC-004, UC-005, UC-006, UC-008, UC-023 |
+| UC-028 | [CI/CD e configuração DigitalOcean](implementado/028-ci-cd-e-configuracao-digitalocean.md) | UC-001, UC-002, UC-025, UC-027 |
+| UC-029 | [Homologação da fundação](implementado/029-homologacao-da-fundacao.md) | UC-020, UC-024, UC-025, UC-026, UC-028 |
 
 ## Dependências cíclicas
 Keycloak, BFF, Core, AI Engine, worker e gateway nascem independentemente; integrações ocorrem em UC-016 a UC-023. Nginx só é configurado após os serviços públicos existirem; callbacks e clientes OIDC usam endereços reservados antes da integração. Liveness não depende de serviços remotos. Não usar depends_on circular.

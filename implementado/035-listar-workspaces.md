@@ -1,13 +1,13 @@
-# UC-034 — Criar workspace pessoal
+# UC-035 — Listar workspaces
 
 **Épico:** IDENTIDADE E WORKSPACES  
 **Release:** MVP  
-**Dependências diretas:** UC-030, UC-018  
+**Dependências diretas:** UC-034  
 **Componentes:** Frontend / BFF / Core API / contracts  
-**Estado:** especificado, não implementado.
+**Estado:** implementado.
 
 ## Objetivo único
-Criar workspace e associação OWNER atomicamente.
+Retornar somente associações ativas do usuário.
 
 ## Pré-condições e autorização
 - Dependências concluídas e contratos existentes consultados.
@@ -15,13 +15,13 @@ Criar workspace e associação OWNER atomicamente.
 - Utilizar dados fictícios e ambiente Compose `bear-lore`.
 
 ## Contrato e dados
-Operação proposta: `POST /workspaces`.
+Operação proposta: `GET /workspaces`.
 
 Definir OpenAPI para a operação indicada; BFF expõe contrato de UI e Core valida regras. Usar erros padronizados, paginação quando aplicável e versão esperada em mutações concorrentes. O nome da rota é uma proposta: reconciliar com os contratos já existentes antes de codificar, sem duplicar operações. Persistir somente os dados necessários ao objetivo; migrations aditivas e reversibilidade documentada quando houver alteração de schema.
 
 ## Fluxo principal
 1. Receber a ação ou evento descrito no objetivo e validar entrada e contexto.
-2. Executar exclusivamente a operação `POST /workspaces`, respeitando as regras do objetivo.
+2. Executar exclusivamente a operação `GET /workspaces`, respeitando as regras do objetivo.
 3. Retornar ou persistir o resultado autorizado, com estado explícito; apresentar confirmação ou erro quando houver interface.
 4. Registrar evidência da execução sem expor conteúdo privado.
 
@@ -31,7 +31,7 @@ Definir OpenAPI para a operação indicada; BFF expõe contrato de UI e Core val
 - Conflito de versão, falha externa ou repetição: preservar estado anterior e aplicar a política de idempotência/retry pertinente; não declarar sucesso falso.
 
 ## Critérios de aceite
-- **Funcional:** Novo workspace pertence ao sujeito autenticado; falha não deixa associação órfã.
+- **Funcional:** Usuário A não lista workspace exclusivo de B.
 - **Segurança:** executar cenário de acesso indevido quando aplicável, com dois usuários/workspaces fictícios; não confiar em IDs enviados pelo cliente.
 - **Regressão:** funcionalidade predecessora continua utilizável; build, lint, tipos, contrato e migrations aplicáveis passam.
 - **Custo:** nenhuma chamada paga por padrão; se houver IA, validar com fixture mock e registrar versão de skill/modelo.
@@ -41,3 +41,9 @@ Código e configuração estritamente necessários à operação; contrato/migra
 
 ## Fora do escopo
 Outras operações CRUD, novas skills, novos serviços, refatorações gerais, testes unitários, Tailwind e funcionalidades de casos posteriores. Não contratar infraestrutura nem executar ações externas pagas sem autorização.
+
+## Implementação
+
+- O BFF expõe `GET /api/workspaces`, autenticado pela sessão server-side, e encaminha somente o sujeito da sessão ao Core.
+- O Core consulta as memberships existentes do sujeito autenticado pelo BFF. Nesta fundação, uma membership existente representa uma associação ativa.
+- A SPA consulta o endpoint após autenticar e exibe as associações encontradas sem alterar o workspace ativo, que permanece sob responsabilidade da UC-036.

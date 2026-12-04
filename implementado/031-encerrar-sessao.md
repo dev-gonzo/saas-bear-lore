@@ -4,7 +4,7 @@
 **Release:** MVP  
 **Dependências diretas:** UC-030  
 **Componentes:** Frontend / BFF / Core API / contracts  
-**Estado:** especificado, não implementado.
+**Estado:** implementado.
 
 ## Objetivo único
 Invalidar sessão BFF e iniciar logout OIDC.
@@ -41,3 +41,6 @@ Código e configuração estritamente necessários à operação; contrato/migra
 
 ## Fora do escopo
 Outras operações CRUD, novas skills, novos serviços, refatorações gerais, testes unitários, Tailwind e funcionalidades de casos posteriores. Não contratar infraestrutura nem executar ações externas pagas sem autorização.
+
+## Implementação
+- `POST /auth/logout` exige sessão válida e token CSRF, remove a sessão server-side no Redis e expira os cookies da aplicação.

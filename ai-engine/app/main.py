@@ -1,10 +1,10 @@
 from datetime import UTC, datetime
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 
 from app.config import get_settings
 from app.gateway import GatewayError, LiteLLMClient
-from app.schemas import HealthStatus, MockCompletionRequest, MockCompletionResponse
+from app.schemas import AuthorizedMockRequest, HealthStatus, MockCompletionRequest, MockCompletionResponse
 
 settings = get_settings()
 app = FastAPI(title="Bear Lore AI Engine", version="0.1.0", docs_url=None, redoc_url=None)
@@ -30,3 +30,10 @@ def mock_completion(request: MockCompletionRequest) -> MockCompletionResponse:
     except GatewayError as error:
         raise HTTPException(status_code=503, detail="gateway unavailable") from error
     return MockCompletionResponse(output=result.output, model=result.model, latency_ms=result.latency_ms, retries=result.retries)
+
+
+@app.post("/internal/technical/authorized-mock", response_model=MockCompletionResponse)
+def authorized_mock(request: AuthorizedMockRequest, x_bear_lore_tenant_id: str = Header(default=""), x_bear_lore_subject: str = Header(default="")) -> MockCompletionResponse:
+    if request.tenant_id != x_bear_lore_tenant_id or request.subject != x_bear_lore_subject:
+        raise HTTPException(status_code=403, detail="context rejected")
+    return mock_completion(MockCompletionRequest(prompt=request.prompt))

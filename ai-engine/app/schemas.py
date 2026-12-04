@@ -22,3 +22,8 @@ class MockCompletionResponse(BaseModel):
     model: str
     latency_ms: int = Field(ge=0)
     retries: int = Field(ge=0)
+
+
+class AuthorizedMockRequest(MockCompletionRequest):
+    tenant_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    subject: str = Field(min_length=1, max_length=128)

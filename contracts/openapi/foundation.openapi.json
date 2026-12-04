@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Bear Lore Foundation API",
-    "version": "0.1.0",
-    "description": "Contrato técnico inicial. Não define endpoints de domínio."
+    "version": "0.6.0",
+    "description": "Contrato técnico e operações públicas de workspaces."
   },
   "servers": [{ "url": "http://localhost:8080", "description": "Origem pública local proposta" }],
   "paths": {
@@ -26,10 +26,99 @@
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
+    },
+    "/api/workspaces": {
+      "get": {
+        "operationId": "listWorkspaces",
+        "summary": "Lista as associações de workspace ativas do usuário autenticado",
+        "security": [{ "browserSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Associações ativas do sujeito da sessão.",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceList" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "502": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/workspaces/personal": {
+      "post": {
+        "operationId": "createPersonalWorkspace",
+        "summary": "Cria um novo workspace pessoal para o usuário autenticado",
+        "security": [{ "browserSession": [] }],
+        "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceCreate" } } } },
+        "responses": {
+          "201": { "description": "Workspace criado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceCreated" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "502": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/session/workspace": {
+      "put": {
+        "operationId": "selectActiveWorkspace",
+        "summary": "Valida a associação e troca o workspace ativo da sessão",
+        "security": [{ "browserSession": [] }],
+        "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSelection" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace autorizado e agora ativo na sessão.",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Workspace" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "502": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/workspaces/{id}": {
+      "patch": {
+        "operationId": "renameWorkspace",
+        "summary": "Renomeia um workspace do qual o sujeito autenticado é proprietário",
+        "security": [{ "browserSession": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceRename" } } } },
+        "responses": {
+          "200": { "description": "Workspace renomeado com a próxima versão.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Workspace" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "502": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/workspaces/{id}/invitations": {
+      "post": { "operationId": "createWorkspaceInvitation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InvitationCreate" } } } }, "responses": { "201": { "description": "Convite emitido.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Invitation" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/invitations/{token}/accept": {
+      "post": { "operationId": "acceptWorkspaceInvitation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "token", "in": "path", "required": true, "schema": { "type": "string", "minLength": 64, "maxLength": 64 } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Convite aceito.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Workspace" } } } }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/workspaces/{id}/members": {
+      "get": { "operationId": "listWorkspaceMembers", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Membros do workspace.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberList" } } } }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/workspaces/{id}/members/{subject}": {
+      "patch": { "operationId": "updateWorkspaceMemberRole", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "subject", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoleUpdate" } } } }, "responses": { "200": { "description": "Papel atualizado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Member" } } } }, "409": { "$ref": "#/components/responses/Conflict" } } },
+      "delete": { "operationId": "revokeWorkspaceMember", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "subject", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Associação revogada." }, "409": { "$ref": "#/components/responses/Conflict" } } }
     }
   },
   "components": {
     "securitySchemes": {
+      "browserSession": { "type": "apiKey", "in": "cookie", "name": "bear_lore_session", "description": "Sessão server-side do BFF." },
       "oidc": { "type": "openIdConnect", "openIdConnectUrl": "https://identity.local/.well-known/openid-configuration" },
       "serviceBearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
     },
@@ -40,6 +129,26 @@
       }
     },
     "responses": {
+      "BadRequest": {
+        "description": "Solicitação inválida.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "../schemas/error.schema.json" } } }
+      },
+      "Forbidden": {
+        "description": "O sujeito não possui associação ativa com o workspace solicitado.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "../schemas/error.schema.json" } } }
+      },
+      "Conflict": {
+        "description": "A versão esperada não corresponde ao estado atual do workspace.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "../schemas/error.schema.json" } } }
+      },
+      "Unauthorized": {
+        "description": "Sessão ausente ou inválida.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "../schemas/error.schema.json" } } }
+      },
       "HealthOk": {
         "description": "Estado de saúde sem dados sensíveis.",
         "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
@@ -50,6 +159,63 @@
         "headers": { "X-Request-ID": { "$ref": "#/components/headers/XRequestId" } },
         "content": { "application/problem+json": { "schema": { "$ref": "../schemas/error.schema.json" } } }
       }
+    },
+    "schemas": {
+      "Workspace": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "role", "version"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "role": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "WorkspaceList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Workspace" } } }
+      },
+      "WorkspaceSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspaceId"],
+        "properties": { "workspaceId": { "type": "string", "format": "uuid" } }
+      },
+      "WorkspaceRename": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "expectedVersion"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "expectedVersion": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "WorkspaceCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 120 } }
+      },
+      "WorkspaceCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "role", "version", "created"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "role": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "created": { "type": "boolean", "const": true }
+        }
+      },
+      "InvitationCreate": { "type": "object", "additionalProperties": false, "required": ["email", "role"], "properties": { "email": { "type": "string", "format": "email" }, "role": { "type": "string", "enum": ["EDITOR", "REVIEWER", "VIEWER"] } } },
+      "Invitation": { "type": "object", "additionalProperties": false, "required": ["id", "email", "role", "token", "expiresAt"], "properties": { "id": { "type": "string", "format": "uuid" }, "email": { "type": "string", "format": "email" }, "role": { "type": "string" }, "token": { "type": "string", "minLength": 64, "maxLength": 64 }, "expiresAt": { "type": "string", "format": "date-time" } } },
+      "Member": { "type": "object", "additionalProperties": false, "required": ["subject", "role"], "properties": { "subject": { "type": "string" }, "role": { "type": "string", "enum": ["OWNER", "EDITOR", "REVIEWER", "VIEWER"] } } },
+      "MemberList": { "type": "object", "additionalProperties": false, "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Member" } } } },
+      "MemberRoleUpdate": { "type": "object", "additionalProperties": false, "required": ["role"], "properties": { "role": { "type": "string", "enum": ["OWNER", "EDITOR", "REVIEWER", "VIEWER"] } } }
     }
   }
 }

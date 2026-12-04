@@ -65,6 +65,9 @@ services:
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "1"
       MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+      MP_WEBROOT: /mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
     networks:
       - internal
     healthcheck:
@@ -92,6 +95,7 @@ services:
       KC_PROXY_HEADERS: xforwarded
     volumes:
       - ./infrastructure/keycloak/realm:/opt/keycloak/data/import:ro
+      - ./infrastructure/keycloak/themes:/opt/keycloak/themes:ro
       - keycloak-data:/opt/keycloak/data
     depends_on:
       postgres:
@@ -242,6 +246,9 @@ services:
     environment:
       AI_ENGINE_MODE: ${AI_ENGINE_MODE}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      WORKER_CORE_CLIENT_ID: ${WORKER_CORE_CLIENT_ID}
+      WORKER_CORE_CLIENT_SECRET: ${WORKER_CORE_CLIENT_SECRET}
+      WORKER_CORE_CALLBACK_URL: http://core-api:${CORE_API_PORT}
     volumes:
       - ./ai-engine:/app
     depends_on:
@@ -302,6 +309,23 @@ services:
       timeout: 10s
       retries: 15
     restart: unless-stopped
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.52.0-noble
+    profiles: ["e2e"]
+    ipc: host
+    working_dir: /e2e
+    environment:
+      E2E_BASE_URL: http://localhost
+      E2E_ENV_FILE: /workspace/.env
+    volumes:
+      - ./e2e:/e2e
+      - e2e-node-modules:/e2e/node_modules
+      - ./.env:/workspace/.env:ro
+    depends_on:
+      nginx:
+        condition: service_healthy
+    network_mode: service:nginx
+    command: ["sh", "-c", "npm ci && npx playwright test"]
 
 networks:
   edge:
@@ -330,5 +354,7 @@ volumes:
     name: bear-lore-core-api-go-cache
   frontend-node-modules:
     name: bear-lore-frontend-node-modules
+  e2e-node-modules:
+    name: bear-lore-e2e-node-modules
   clamav-db:
     name: bear-lore-clamav-db

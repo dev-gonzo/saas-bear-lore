@@ -1,13 +1,13 @@
-# UC-036 — Selecionar workspace ativo
+# UC-030 — Consultar perfil autenticado
 
 **Épico:** IDENTIDADE E WORKSPACES  
 **Release:** MVP  
-**Dependências diretas:** UC-035  
+**Dependências diretas:** UC-016  
 **Componentes:** Frontend / BFF / Core API / contracts  
-**Estado:** especificado, não implementado.
+**Estado:** implementado.
 
 ## Objetivo único
-Validar associação antes de trocar contexto da sessão.
+Exibir nome e e-mail do sujeito OIDC sem expor tokens.
 
 ## Pré-condições e autorização
 - Dependências concluídas e contratos existentes consultados.
@@ -15,13 +15,13 @@ Validar associação antes de trocar contexto da sessão.
 - Utilizar dados fictícios e ambiente Compose `bear-lore`.
 
 ## Contrato e dados
-Operação proposta: `PUT /session/workspace`.
+Operação proposta: `GET /me`.
 
 Definir OpenAPI para a operação indicada; BFF expõe contrato de UI e Core valida regras. Usar erros padronizados, paginação quando aplicável e versão esperada em mutações concorrentes. O nome da rota é uma proposta: reconciliar com os contratos já existentes antes de codificar, sem duplicar operações. Persistir somente os dados necessários ao objetivo; migrations aditivas e reversibilidade documentada quando houver alteração de schema.
 
 ## Fluxo principal
 1. Receber a ação ou evento descrito no objetivo e validar entrada e contexto.
-2. Executar exclusivamente a operação `PUT /session/workspace`, respeitando as regras do objetivo.
+2. Executar exclusivamente a operação `GET /me`, respeitando as regras do objetivo.
 3. Retornar ou persistir o resultado autorizado, com estado explícito; apresentar confirmação ou erro quando houver interface.
 4. Registrar evidência da execução sem expor conteúdo privado.
 
@@ -31,7 +31,7 @@ Definir OpenAPI para a operação indicada; BFF expõe contrato de UI e Core val
 - Conflito de versão, falha externa ou repetição: preservar estado anterior e aplicar a política de idempotência/retry pertinente; não declarar sucesso falso.
 
 ## Critérios de aceite
-- **Funcional:** ID alheio é negado e contexto anterior permanece.
+- **Funcional:** Sessão válida mostra apenas o próprio perfil; sessão ausente retorna 401.
 - **Segurança:** executar cenário de acesso indevido quando aplicável, com dois usuários/workspaces fictícios; não confiar em IDs enviados pelo cliente.
 - **Regressão:** funcionalidade predecessora continua utilizável; build, lint, tipos, contrato e migrations aplicáveis passam.
 - **Custo:** nenhuma chamada paga por padrão; se houver IA, validar com fixture mock e registrar versão de skill/modelo.
@@ -41,3 +41,8 @@ Código e configuração estritamente necessários à operação; contrato/migra
 
 ## Fora do escopo
 Outras operações CRUD, novas skills, novos serviços, refatorações gerais, testes unitários, Tailwind e funcionalidades de casos posteriores. Não contratar infraestrutura nem executar ações externas pagas sem autorização.
+
+## Implementação
+- BFF expõe `GET /api/me`, protegido pela sessão server-side; sem sessão responde `401`.
+- A resposta contém somente `name` e `email` extraídos do ID token validado, sem tokens ou identificadores de sessão.
+- A SPA consulta a rota para decidir entre landing pública e área autenticada.

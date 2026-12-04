@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workspace RBAC policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["roles", "capabilities"],
+  "properties": {
+    "roles": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["OWNER", "EDITOR", "REVIEWER", "VIEWER"] },
+      "uniqueItems": true
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" },
+        "uniqueItems": true
+      }
+    }
+  }
+}

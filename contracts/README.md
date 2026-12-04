@@ -14,6 +14,7 @@ Os contratos deste diretório são a fonte versionada para comunicação técnic
 - `openapi/foundation.openapi.json`: contrato OpenAPI técnico inicial.
 - `schemas/`: schemas JSON reutilizáveis e independentes de runtime.
 - `CONVENCOES.md`: regras normativas para HTTP, autenticação, tenant, SSE e jobs.
+- `schemas/workspace-rbac.schema.json`: papéis e capacidades internas de workspace.
 
 ## Validação local
 

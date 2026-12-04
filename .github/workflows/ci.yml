@@ -1,0 +1,66 @@
+name: foundation-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Validate JSON contracts
+        run: node -e "for (const f of require('fs').readdirSync('contracts/schemas')) JSON.parse(require('fs').readFileSync('contracts/schemas/'+f)); JSON.parse(require('fs').readFileSync('contracts/openapi/foundation.openapi.json'))"
+  services:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Build Core API
+        working-directory: core-api
+        run: go build ./...
+      - name: Build BFF
+        working-directory: bff
+        run: go build ./...
+      - name: Compile AI Engine
+        working-directory: ai-engine
+        run: python -m compileall -q app
+      - name: Build SPA
+        working-directory: frontend
+        run: npm ci && npm run build
+  e2e-smoke:
+    runs-on: ubuntu-24.04
+    needs: [contracts, services]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare synthetic local env
+        run: cp .env.example .env
+      - name: Start foundation
+        run: docker compose up -d --build
+      - name: Run Playwright smoke
+        run: docker compose --profile e2e run --rm playwright
+      - name: Collect reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          if-no-files-found: ignore
+      - name: Stop foundation
+        if: always()
+        run: docker compose down -v
