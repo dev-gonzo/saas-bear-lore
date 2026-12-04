@@ -10,3 +10,7 @@ usuario-teste.txt
 .idea/
 .vscode/
 .DS_Store
+
+# Artefatos de runtime Python
+__pycache__/
+*.py[cod]
