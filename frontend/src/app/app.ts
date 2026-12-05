@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterOutlet } from '@angular/router';
+import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from './draft-store';
 
 interface CurrentUser { name: string; email: string; workspaceId: string; }
-interface TechnicalSession { csrfToken: string; }
+interface TechnicalSession { subject: string; csrfToken: string; }
 interface Workspace { id: string; name: string; role: string; version: number; }
 interface WorkspaceResponse extends Workspace { created: boolean; }
 interface WorkspaceListResponse { items: Workspace[]; }
@@ -14,7 +15,8 @@ interface WorkspaceListResponse { items: Workspace[]; }
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (user(); as currentUser) {
-      <main class="app-shell" [class.sidebar-collapsed]="sidebarCollapsed()">
+      <main class="app-shell" [class.sidebar-collapsed]="sidebarCollapsed()" [class.focus-mode]="focusMode()">
+        @if (!focusMode()) {
         <aside class="app-sidebar">
           <a class="brand app-brand" href="/"><img src="/icon.png" alt="Bear Lore" /> <span>BEAR LORE</span></a>
           <div class="workspace-picker">
@@ -43,7 +45,9 @@ interface WorkspaceListResponse { items: Workspace[]; }
             <button class="side-nav" [class.active]="selectedNav() === 'Artefatos'" type="button" (click)="selectNav('Artefatos')"><b>□</b><span>Artefatos</span></button>
           </nav>
         </aside>
+        }
         <section class="app-main">
+          @if (!focusMode()) {
           <header class="app-nav">
             <div class="d-flex align-items-center gap-3"><button class="sidebar-toggle" type="button" (click)="sidebarCollapsed.set(!sidebarCollapsed())" aria-label="Recolher navegação">☰</button><span class="breadcrumb">Bear Lore / {{ selectedNav() }}</span></div>
             <div class="dropdown">
@@ -59,11 +63,38 @@ interface WorkspaceListResponse { items: Workspace[]; }
               }
             </div>
           </header>
+          }
           <section class="app-content">
+            @if (selectedNav() === 'Manuscritos') {
+              <section class="dashboard-card manuscript-editor" aria-label="Editor de cena">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                  <div>
+                    <p class="eyebrow">MANUSCRITO</p>
+                    <h2>Editor de cena</h2>
+                  </div>
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="badge text-bg-secondary" data-testid="save-status">{{ saveStatus() }}</span>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" data-testid="insert-emdash-btn" aria-label="Inserir travessão" title="Inserir travessão (Ctrl+Alt+-)" (click)="insertEmDash(editorArea)">—</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="toggleFocusMode()">
+                      {{ focusMode() ? 'Sair do modo foco' : 'Modo foco' }}
+                    </button>
+                  </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                  <input class="form-control form-control-sm" style="max-width: 22rem" placeholder="ID da cena (UUID)" [value]="editorSceneId()" #sceneIdInput (input)="setEditorSceneId(sceneIdInput.value)" aria-label="ID da cena" />
+                  <input class="form-control form-control-sm" style="max-width: 8rem" type="number" min="1" [value]="editorVersion()" #sceneVerInput (input)="editorVersion.set(+sceneVerInput.value || 1)" aria-label="Versão da cena" />
+                </div>
+                @if (recoveredDraftNotice()) {
+                  <p class="text-info small mb-2" data-testid="draft-recovered">{{ recoveredDraftNotice() }}</p>
+                }
+                <textarea class="form-control manuscript-textarea" rows="10" [value]="editorText()" #editorArea (input)="onEditorInput(editorArea.value)" (keydown)="onEditorKeydown($event, editorArea)" placeholder="Escreva sua cena aqui..." aria-label="Texto da cena"></textarea>
+              </section>
+            } @else {
             <div class="dashboard-heading"><div><p class="eyebrow">SEU ESPAÇO DE ESCRITA</p><h1>Seu universo começa aqui.</h1><p class="home-copy">Continue escrevendo, organize suas histórias e descubra novas conexões.</p></div><button class="btn btn-primary" type="button" (click)="openWorkspaceModal()">+ Criar workspace</button></div>
             <div class="metrics-grid"><article class="metric-card"><span>UNIVERSOS</span><strong>0</strong><small>Espaços literários</small></article><article class="metric-card"><span>OBRAS</span><strong>0</strong><small>Nenhuma em andamento</small></article><article class="metric-card"><span>PALAVRAS ESCRITAS</span><strong>0</strong><small>Comece seu primeiro texto</small></article><article class="metric-card"><span>CURADORIA</span><strong>0</strong><small>Sugestões aguardando análise</small></article></div>
             <div class="dashboard-split"><article class="dashboard-card"><h2>Continue escrevendo</h2><div class="empty-work"><div>✦</div><h3>Seu primeiro capítulo espera por você.</h3><p>Crie um universo e dê início à sua história quando estiver pronto.</p></div></article><article class="dashboard-card"><h2>Atividade de escrita</h2><strong class="activity-number">0 <small>palavras</small></strong><div class="activity-chart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="chart-labels"><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span><span>Dom</span></div></article></div>
             <div class="dashboard-split bottom-row"><article class="dashboard-card"><h2>Inteligência narrativa</h2><p>A IA ajudará a revelar conexões e sugestões sempre sob sua curadoria.</p><span class="coming-soon">EM BREVE</span></article><article class="dashboard-card"><h2>Conta</h2><p>{{ currentUser.email }}</p><div class="account-status"><span></span> Sessão protegida</div></article></div>
+            }
           </section>
         </section>
       </main>
@@ -123,6 +154,14 @@ export class App {
   protected readonly workspaceRenameModalOpen = signal(false);
   protected readonly workspaceRenameDraft = signal('');
   protected readonly workspaceRenameError = signal('');
+  protected readonly focusMode = signal(false);
+  protected readonly editorSceneId = signal('');
+  protected readonly editorVersion = signal(1);
+  protected readonly editorText = signal('');
+  protected readonly saveStatus = signal('Pronto');
+  protected readonly recoveredDraftNotice = signal('');
+  private readonly userSubject = signal('');
+  private autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     const savedLocale = localStorage.getItem('bear-lore.locale');
@@ -130,7 +169,14 @@ export class App {
     const savedTheme = localStorage.getItem('bear-lore.theme');
     this.setTheme(savedTheme === 'light' ? 'light' : 'dark');
     this.http.get<CurrentUser>('/api/me').subscribe({
-      next: (user) => { this.user.set(user); this.activeWorkspaceId.set(user.workspaceId || null); this.loadWorkspaces(); },
+      next: (user) => {
+        this.user.set(user);
+        this.activeWorkspaceId.set(user.workspaceId || null);
+        this.loadWorkspaces();
+        this.http.get<TechnicalSession>('/api/technical/session').subscribe({
+          next: (tech) => this.userSubject.set(tech.subject || ''),
+        });
+      },
       error: () => this.user.set(null),
     });
   }
@@ -139,6 +185,81 @@ export class App {
   protected setLocale(locale: 'pt-BR' | 'en'): void { this.locale.set(locale); localStorage.setItem('bear-lore.locale', locale); document.documentElement.lang = locale; }
   protected setTheme(theme: 'dark' | 'light'): void { this.theme.set(theme); localStorage.setItem('bear-lore.theme', theme); document.documentElement.dataset['theme'] = theme; }
   protected selectNav(item: string): void { this.selectedNav.set(item); }
+  protected toggleFocusMode(): void { this.focusMode.update((value) => !value); }
+  protected setEditorSceneId(sceneId: string): void {
+    const trimmed = sceneId.trim();
+    this.editorSceneId.set(trimmed);
+    this.recoveredDraftNotice.set('');
+    const subject = this.userSubject();
+    if (subject && trimmed) {
+      void loadLocalDraft(subject, trimmed).then((draft) => {
+        if (draft && draft.subject === subject) {
+          this.editorText.set(draft.text);
+          this.recoveredDraftNotice.set('Rascunho local recuperado do navegador.');
+        }
+      });
+    }
+  }
+  protected insertEmDash(textarea: HTMLTextAreaElement): void {
+    const start = textarea.selectionStart ?? textarea.value.length;
+    const end = textarea.selectionEnd ?? textarea.value.length;
+    const next = textarea.value.slice(0, start) + '\u2014' + textarea.value.slice(end);
+    textarea.value = next;
+    const pos = start + 1;
+    textarea.setSelectionRange(pos, pos);
+    textarea.focus();
+    this.onEditorInput(next);
+  }
+  protected onEditorKeydown(event: KeyboardEvent, textarea: HTMLTextAreaElement): void {
+    if (event.isComposing || event.getModifierState('AltGraph')) {
+      return;
+    }
+    const isDashKey = event.code === 'Minus' || event.code === 'NumpadSubtract' || event.key === '-';
+    if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && isDashKey) {
+      event.preventDefault();
+      this.insertEmDash(textarea);
+    }
+  }
+  protected onEditorInput(text: string): void {
+    this.editorText.set(text);
+    const subject = this.userSubject();
+    const sceneId = this.editorSceneId();
+    if (subject && sceneId) {
+      void saveLocalDraft(subject, sceneId, text);
+    }
+    if (this.autosaveTimer) {
+      clearTimeout(this.autosaveTimer);
+    }
+    if (!sceneId) {
+      return;
+    }
+    this.saveStatus.set('Salvando...');
+    this.autosaveTimer = setTimeout(() => this.flushAutosave(sceneId, text), 350);
+  }
+  private flushAutosave(sceneId: string, text: string): void {
+    const paragraphs = text.split(/\r?\n/).map((line) => ({
+      type: 'paragraph',
+      content: line ? [{ type: 'text', text: line }] : [],
+    }));
+    const payload = { content: { type: 'doc', content: paragraphs }, expectedVersion: this.editorVersion() };
+    this.http.get<TechnicalSession>('/api/technical/session').subscribe({
+      next: (session) => {
+        this.userSubject.set(session.subject || '');
+        this.http.put<{ version: number }>(`/api/scenes/${sceneId}/content`, payload, { headers: { 'X-CSRF-Token': session.csrfToken } }).subscribe({
+          next: (res) => {
+            this.editorVersion.set(res.version);
+            this.saveStatus.set('Salvo');
+            this.recoveredDraftNotice.set('');
+            if (session.subject) {
+              void clearLocalDraft(session.subject, sceneId);
+            }
+          },
+          error: () => this.saveStatus.set('Falha ao salvar'),
+        });
+      },
+      error: () => this.saveStatus.set('Falha ao salvar'),
+    });
+  }
   protected openWorkspaceModal(): void { this.workspaceDraft.set(''); this.workspaceError.set(''); this.workspaceModalOpen.set(true); }
   protected closeWorkspaceModal(): void { this.workspaceModalOpen.set(false); this.workspaceError.set(''); }
   protected openRenameModal(): void {
@@ -223,5 +344,5 @@ export class App {
       error: () => this.finishLogout(),
     });
   }
-  private finishLogout(): void { this.menuOpen.set(false); this.user.set(null); }
+  private finishLogout(): void { this.menuOpen.set(false); this.focusMode.set(false); this.userSubject.set(''); this.user.set(null); }
 }

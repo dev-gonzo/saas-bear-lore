@@ -27,3 +27,12 @@ class MockCompletionResponse(BaseModel):
 class AuthorizedMockRequest(MockCompletionRequest):
     tenant_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     subject: str = Field(min_length=1, max_length=128)
+
+
+class ArtifactScanJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    artifact_id: str = Field(alias="artifactId", min_length=1)
+    tenant_id: str = Field(alias="tenantId", pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    version: int = Field(ge=1)
+    idempotency_key: str = Field(alias="idempotencyKey", min_length=1)
+    download_path: str = Field(alias="downloadPath", min_length=1)

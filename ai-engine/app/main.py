@@ -4,7 +4,8 @@ from fastapi import FastAPI, Header, HTTPException
 
 from app.config import get_settings
 from app.gateway import GatewayError, LiteLLMClient
-from app.schemas import AuthorizedMockRequest, HealthStatus, MockCompletionRequest, MockCompletionResponse
+from app.schemas import ArtifactScanJobRequest, AuthorizedMockRequest, HealthStatus, MockCompletionRequest, MockCompletionResponse
+from app.worker import artifact_scan
 
 settings = get_settings()
 app = FastAPI(title="Bear Lore AI Engine", version="0.1.0", docs_url=None, redoc_url=None)
@@ -37,3 +38,15 @@ def authorized_mock(request: AuthorizedMockRequest, x_bear_lore_tenant_id: str =
     if request.tenant_id != x_bear_lore_tenant_id or request.subject != x_bear_lore_subject:
         raise HTTPException(status_code=403, detail="context rejected")
     return mock_completion(MockCompletionRequest(prompt=request.prompt))
+
+
+@app.post("/internal/jobs/artifact-scan", status_code=202)
+def enqueue_artifact_scan(request: ArtifactScanJobRequest) -> dict[str, str]:
+    task = artifact_scan.delay(
+        artifact_id=request.artifact_id,
+        tenant_id=request.tenant_id,
+        version=request.version,
+        idempotency_key=request.idempotency_key,
+        download_path=request.download_path,
+    )
+    return {"status": "queued", "taskId": str(task.id)}

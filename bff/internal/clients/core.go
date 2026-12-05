@@ -36,6 +36,7 @@ type Universe struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Version     int    `json:"version"`
+	ArchivedAt  string `json:"archivedAt,omitempty"`
 }
 
 func (c *CoreClient) ListWorkspaces(ctx context.Context, subject string) ([]Workspace, error) {
@@ -326,12 +327,16 @@ func (c *CoreClient) CreateUniverse(ctx context.Context, subject, workspaceID, n
 	}
 	return result, 201, json.NewDecoder(resp.Body).Decode(&result)
 }
-func (c *CoreClient) ListUniverses(ctx context.Context, subject, workspaceID string, limit, offset int) ([]Universe, int, error) {
+func (c *CoreClient) ListUniverses(ctx context.Context, subject, workspaceID string, limit, offset int, includeArchived bool) ([]Universe, int, error) {
 	token, err := c.token.Token(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/internal/universes?limit=%d&offset=%d", c.baseURL, limit, offset), nil)
+	target := fmt.Sprintf("%s/internal/universes?limit=%d&offset=%d", c.baseURL, limit, offset)
+	if includeArchived {
+		target += "&includeArchived=true"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -351,4 +356,61 @@ func (c *CoreClient) ListUniverses(ctx context.Context, subject, workspaceID str
 	}
 	err = json.NewDecoder(resp.Body).Decode(&data)
 	return data.Items, 200, err
+}
+
+func (c *CoreClient) UpdateUniverse(ctx context.Context, subject, workspaceID, universeID, name, description string, expectedVersion int) (Universe, int, error) {
+	var result Universe
+	token, err := c.token.Token(ctx)
+	if err != nil {
+		return result, 0, err
+	}
+	body, _ := json.Marshal(map[string]any{"name": name, "description": description, "expectedVersion": expectedVersion})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, c.baseURL+"/internal/universes/"+url.PathEscape(universeID), bytes.NewReader(body))
+	if err != nil {
+		return result, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	req.Header.Set("X-Bear-Lore-Subject", subject)
+	req.Header.Set("X-Bear-Lore-Workspace-Id", workspaceID)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return result, 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return result, resp.StatusCode, fmt.Errorf("core rejected universe update")
+	}
+	return result, http.StatusOK, json.NewDecoder(resp.Body).Decode(&result)
+}
+
+func (c *CoreClient) ArchiveUniverse(ctx context.Context, subject, workspaceID, universeID string) (int, error) {
+	return c.postUniverseAction(ctx, subject, workspaceID, universeID, "archive")
+}
+
+func (c *CoreClient) RestoreUniverse(ctx context.Context, subject, workspaceID, universeID string) (int, error) {
+	return c.postUniverseAction(ctx, subject, workspaceID, universeID, "restore")
+}
+
+func (c *CoreClient) postUniverseAction(ctx context.Context, subject, workspaceID, universeID, action string) (int, error) {
+	token, err := c.token.Token(ctx)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/internal/universes/"+url.PathEscape(universeID)+"/"+action, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	req.Header.Set("X-Bear-Lore-Subject", subject)
+	req.Header.Set("X-Bear-Lore-Workspace-Id", workspaceID)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return resp.StatusCode, fmt.Errorf("core rejected universe %s", action)
+	}
+	return http.StatusNoContent, nil
 }

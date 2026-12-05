@@ -190,13 +190,71 @@ func NewRouter(logger *slog.Logger, cfg config.Config, sessions *auth.Manager) h
 			http.Error(w, "workspace unavailable", 403)
 			return
 		}
-		items, status, err := core.ListUniverses(r.Context(), session.Subject, session.WorkspaceID, 20, 0)
+		includeArchived := r.URL.Query().Get("includeArchived") == "true"
+		items, status, err := core.ListUniverses(r.Context(), session.Subject, session.WorkspaceID, 20, 0, includeArchived)
 		if err != nil {
 			http.Error(w, "universes unavailable", status)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "limit": 20, "offset": 0})
+	})
+	mux.HandleFunc("PATCH /api/universes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		session, _, err := sessions.Session(r)
+		if err != nil || r.Header.Get("X-CSRF-Token") != session.CSRF {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		var payload struct {
+			Name            string `json:"name"`
+			Description     string `json:"description"`
+			ExpectedVersion int    `json:"expectedVersion"`
+		}
+		if session.WorkspaceID == "" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&payload) != nil {
+			http.Error(w, "invalid universe", 400)
+			return
+		}
+		universe, status, err := core.UpdateUniverse(r.Context(), session.Subject, session.WorkspaceID, r.PathValue("id"), payload.Name, payload.Description, payload.ExpectedVersion)
+		if err != nil {
+			http.Error(w, "universe rejected", status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(universe)
+	})
+	mux.HandleFunc("POST /api/universes/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+		session, _, err := sessions.Session(r)
+		if err != nil || r.Header.Get("X-CSRF-Token") != session.CSRF {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if session.WorkspaceID == "" {
+			http.Error(w, "workspace unavailable", 403)
+			return
+		}
+		status, err := core.ArchiveUniverse(r.Context(), session.Subject, session.WorkspaceID, r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "universe rejected", status)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/universes/{id}/restore", func(w http.ResponseWriter, r *http.Request) {
+		session, _, err := sessions.Session(r)
+		if err != nil || r.Header.Get("X-CSRF-Token") != session.CSRF {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if session.WorkspaceID == "" {
+			http.Error(w, "workspace unavailable", 403)
+			return
+		}
+		status, err := core.RestoreUniverse(r.Context(), session.Subject, session.WorkspaceID, r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "universe rejected", status)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/workspaces/{id}/invitations", func(w http.ResponseWriter, r *http.Request) {
 		session, _, err := sessions.Session(r)
@@ -351,6 +409,18 @@ func NewRouter(logger *slog.Logger, cfg config.Config, sessions *auth.Manager) h
 			flush.Flush()
 		}
 	})
+	registerWorkRoutes(mux, sessions, core)
+	registerArtifactRoutes(mux, sessions, core)
+	registerManuscriptRoutes(mux, sessions, core)
+	registerCatalogRoutes(mux, sessions, core)
+	registerCurationEventRoutes(mux, sessions, core)
+	registerNarrativeResearchRoutes(mux, sessions, core)
+	registerRAGAIRoutes(mux, sessions, core)
+	registerContinuityPlanningRoutes(mux, sessions, core)
+	registerArcsEditorialGoalsRoutes(mux, sessions, core)
+	registerReportsOpsPlansRoutes(mux, sessions, core)
+	registerBillingImportRoutes(mux, sessions, core)
+	registerWorkImportRoutes(mux, sessions, core)
 	return requestLog(logger, mux)
 }
 func writeHealth(w http.ResponseWriter) {

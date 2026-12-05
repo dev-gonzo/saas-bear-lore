@@ -434,7 +434,12 @@ func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, ser
 			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "UNIVERSE_LIST_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
-		rows, err := db.QueryContext(r.Context(), "SELECT id::text,name,description,version FROM platform.universes WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT $2 OFFSET $3", workspaceID, limit, offset)
+		includeArchived := r.URL.Query().Get("includeArchived") == "true"
+		query := "SELECT id::text,name,description,version,archived_at FROM platform.universes WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+		if includeArchived {
+			query = "SELECT id::text,name,description,version,archived_at FROM platform.universes WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+		}
+		rows, err := db.QueryContext(r.Context(), query, workspaceID, limit, offset)
 		if err != nil {
 			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "UNIVERSE_LIST_FAILED", CorrelationID: correlationID(r)})
 			return
@@ -444,11 +449,16 @@ func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, ser
 		for rows.Next() {
 			var id, name, description string
 			var version int
-			if rows.Scan(&id, &name, &description, &version) != nil {
+			var archivedAt sql.NullTime
+			if rows.Scan(&id, &name, &description, &version, &archivedAt) != nil {
 				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "UNIVERSE_LIST_FAILED", CorrelationID: correlationID(r)})
 				return
 			}
-			items = append(items, map[string]any{"id": id, "workspaceId": workspaceID, "name": name, "description": description, "version": version})
+			item := map[string]any{"id": id, "workspaceId": workspaceID, "name": name, "description": description, "version": version}
+			if archivedAt.Valid {
+				item["archivedAt"] = archivedAt.Time.UTC().Format(time.RFC3339)
+			}
+			items = append(items, item)
 		}
 		writeJSON(w, 200, map[string]any{"items": items, "limit": limit, "offset": offset})
 	})
@@ -498,6 +508,30 @@ func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, ser
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "accepted", "duplicate": !inserted})
 	})
+	registerWorkRoutes(mux, db, services)
+	registerArtifactRoutes(mux, db, services)
+	registerArtifactLifecycleRoutes(mux, db, services)
+	registerManuscriptRoutes(mux, db, services)
+	registerManuscriptRevisionRoutes(mux, db, services)
+	registerManuscriptIORoutes(mux, db, services)
+	registerCatalogRoutes(mux, db, services)
+	registerEntityKnowledgeRoutes(mux, db, services)
+	registerCurationRelationshipRoutes(mux, db, services)
+	registerNarrativeEventRoutes(mux, db, services)
+	registerNarrativeStateMysteryRoutes(mux, db, services)
+	registerResearchIndexingRoutes(mux, db, services)
+	registerRAGSearchRoutes(mux, db, services)
+	registerAIGovernanceRoutes(mux, db, services)
+	registerExtractionPipelineRoutes(mux, db, services)
+	registerContinuityGraphRoutes(mux, db, services)
+	registerPlanningBoardsMapsRoutes(mux, db, services)
+	registerArcsAndGoalsRoutes(mux, db, services)
+	registerEditorialReviewRoutes(mux, db, services)
+	registerReportsAnalyticsRoutes(mux, db, services)
+	registerOpsPrivacyPlansRoutes(mux, db, services)
+	registerBillingCollabRoutes(mux, db, services)
+	registerImportStructureRoutes(mux, db, services)
+	registerWorkImportWorkflowRoutes(mux, db, services)
 	return withCorrelationID(logger, mux)
 }
 func createPersonalWorkspace(ctx context.Context, db *sql.DB, subject, name string) (string, bool, error) {

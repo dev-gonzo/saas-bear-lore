@@ -132,6 +132,10 @@ services:
       CORE_API_OIDC_INTERNAL_ISSUER_URL: http://keycloak:8080/realms/bear-lore
       CORE_API_OIDC_EXTERNAL_ISSUER_URL: http://localhost:${BEAR_LORE_IDENTITY_PORT}/realms/bear-lore
       CORE_API_SERVICE_AZP: ${CORE_API_SERVICE_AZP}
+      CORE_API_S3_ENDPOINT: http://seaweedfs:8333
+      CORE_API_S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      CORE_API_S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      CORE_API_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     volumes:
       - ./core-api:/app
       - core-api-go-cache:/go/pkg/mod
@@ -249,6 +253,8 @@ services:
       WORKER_CORE_CLIENT_ID: ${WORKER_CORE_CLIENT_ID}
       WORKER_CORE_CLIENT_SECRET: ${WORKER_CORE_CLIENT_SECRET}
       WORKER_CORE_CALLBACK_URL: http://core-api:${CORE_API_PORT}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
     volumes:
       - ./ai-engine:/app
     depends_on:
@@ -309,6 +315,19 @@ services:
       timeout: 10s
       retries: 15
     restart: unless-stopped
+  ollama:
+    image: ollama/ollama:0.5.7
+    profiles: ["ai-local"]
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
   playwright:
     image: mcr.microsoft.com/playwright:v1.52.0-noble
     profiles: ["e2e"]
@@ -358,3 +377,5 @@ volumes:
     name: bear-lore-e2e-node-modules
   clamav-db:
     name: bear-lore-clamav-db
+  ollama-models:
+    name: bear-lore-ollama-models

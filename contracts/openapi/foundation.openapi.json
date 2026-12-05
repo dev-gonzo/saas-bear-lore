@@ -114,6 +114,643 @@
     "/api/workspaces/{id}/members/{subject}": {
       "patch": { "operationId": "updateWorkspaceMemberRole", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "subject", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoleUpdate" } } } }, "responses": { "200": { "description": "Papel atualizado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Member" } } } }, "409": { "$ref": "#/components/responses/Conflict" } } },
       "delete": { "operationId": "revokeWorkspaceMember", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "subject", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Associação revogada." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/universes": {
+      "get": { "operationId": "listUniverses", "security": [{ "browserSession": [] }], "parameters": [{ "name": "includeArchived", "in": "query", "required": false, "schema": { "type": "boolean" } }], "responses": { "200": { "description": "Universos do workspace ativo.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UniverseList" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } },
+      "post": { "operationId": "createUniverse", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UniverseCreate" } } } }, "responses": { "201": { "description": "Universo criado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Universe" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/universes/{id}": {
+      "patch": { "operationId": "updateUniverse", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UniverseUpdate" } } } }, "responses": { "200": { "description": "Universo atualizado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Universe" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/universes/{id}/archive": {
+      "post": { "operationId": "archiveUniverse", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Universo arquivado." }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Universo não encontrado ou já arquivado." } } }
+    },
+    "/api/universes/{id}/restore": {
+      "post": { "operationId": "restoreUniverse", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Universo restaurado." }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Universo não encontrado ou não arquivado." } } }
+    },
+    "/api/works": {
+      "get": { "operationId": "listWorks", "security": [{ "browserSession": [] }], "parameters": [{ "name": "universeId", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } }, { "name": "independent", "in": "query", "required": false, "schema": { "type": "boolean" } }, { "name": "includeArchived", "in": "query", "required": false, "schema": { "type": "boolean" } }], "responses": { "200": { "description": "Obras autorizadas do workspace ativo.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkList" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } },
+      "post": { "operationId": "createWork", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkCreate" } } } }, "responses": { "201": { "description": "Obra criada.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Work" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/works/{id}": {
+      "get": { "operationId": "getWork", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Detalhes da obra autorizada.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Work" } } } }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Obra não encontrada." } } },
+      "patch": { "operationId": "updateWorkMetadata", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkUpdate" } } } }, "responses": { "200": { "description": "Metadados da obra atualizados.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Work" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/works/{id}/universe": {
+      "put": { "operationId": "linkWorkUniverse", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkUniverseLink" } } } }, "responses": { "200": { "description": "Vínculo atualizado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Work" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/works/{id}/archive": {
+      "post": { "operationId": "archiveWork", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Obra arquivada." }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Obra não encontrada." } } }
+    },
+    "/api/works/{id}/restore": {
+      "post": { "operationId": "restoreWork", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Obra restaurada." }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Obra não encontrada." } } }
+    },
+    "/api/works/{id}/permissions": {
+      "put": { "operationId": "setWorkPermissions", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkPermissionsUpdate" } } } }, "responses": { "200": { "description": "Permissões específicas da obra atualizadas.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkPermissions" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Obra não encontrada." } } }
+    },
+    "/api/artifacts/uploads": {
+      "post": { "operationId": "initArtifactUpload", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactUploadInit" } } } }, "responses": { "201": { "description": "Upload privado reservado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactUploadReservation" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/artifacts/uploads/{id}/content": {
+      "put": { "operationId": "uploadArtifactContent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "token", "in": "query", "required": true, "schema": { "type": "string" } }, { "name": "expires", "in": "query", "required": true, "schema": { "type": "integer" } }], "responses": { "204": { "description": "Conteúdo enviado para quarentena." }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/artifacts/uploads/{id}/complete": {
+      "post": { "operationId": "completeArtifactUpload", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactUploadComplete" } } } }, "responses": { "200": { "description": "Upload verificado em quarentena.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Artifact" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/artifacts/{id}/scan": {
+      "post": { "operationId": "triggerArtifactScan", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "202": { "description": "Job artifact.scan enfileirado.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Artifact" } } } }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Artefato não encontrado." } } }
+    },
+    "/api/artifacts/{id}": {
+      "get": { "operationId": "getArtifact", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Metadados do artefato.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Artifact" } } } }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "description": "Artefato não encontrado." } } }
+    },
+    "/api/artifacts/{id}/content": {
+      "get": { "operationId": "downloadArtifactContent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "token", "in": "query", "required": true, "schema": { "type": "string" } }, { "name": "expires", "in": "query", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Conteúdo do artefato aprovado." }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/artifacts": {
+      "get": { "operationId": "listArtifacts", "security": [{ "browserSession": [] }], "parameters": [{ "name": "mimeType", "in": "query", "schema": { "type": "string" } }, { "name": "workId", "in": "query", "schema": { "type": "string", "format": "uuid" } }, { "name": "status", "in": "query", "schema": { "type": "string" } }, { "name": "limit", "in": "query", "schema": { "type": "integer" } }, { "name": "offset", "in": "query", "schema": { "type": "integer" } }], "responses": { "200": { "description": "Lista paginada de artefatos sem chaves físicas.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactList" } } } } } }
+    },
+    "/api/artifacts/{id}/download": {
+      "post": { "operationId": "authorizeArtifactDownload", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "URL curta assinada emitida." }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/artifacts/{id}/versions": {
+      "get": { "operationId": "listArtifactVersions", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Histórico de versões do artefato." } } },
+      "post": { "operationId": "createArtifactVersion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Nova versão reservada em quarentena." } } }
+    },
+    "/api/artifacts/{id}/work": {
+      "put": { "operationId": "linkArtifactWork", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Vínculo atualizado." }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/artifacts/{id}/trash": {
+      "post": { "operationId": "trashArtifact", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Artefato enviado à lixeira." } } }
+    },
+    "/api/artifacts/{id}/restore": {
+      "post": { "operationId": "restoreArtifact", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Artefato restaurado da lixeira." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/usage/storage": {
+      "get": { "operationId": "getWorkspaceStorageUsage", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Uso de armazenamento do workspace ativo.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StorageUsage" } } } } } }
+    },
+    "/api/works/{id}/manuscript": {
+      "post": { "operationId": "createWorkManuscript", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Manuscrito existente." }, "201": { "description": "Manuscrito criado." } } }
+    },
+    "/api/manuscripts/{id}/parts": {
+      "post": { "operationId": "createManuscriptPart", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Parte criada." } } }
+    },
+    "/api/manuscripts/{id}/chapters": {
+      "post": { "operationId": "createManuscriptChapter", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Capítulo criado." } } }
+    },
+    "/api/chapters/{id}/scenes": {
+      "post": { "operationId": "createChapterScene", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Cena criada." } } }
+    },
+    "/api/manuscripts/{id}/outline": {
+      "get": { "operationId": "getManuscriptOutline", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Árvore hierárquica do manuscrito." } } }
+    },
+    "/api/sections/{id}": {
+      "patch": { "operationId": "renameSection", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Seção renomeada." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/sections/{id}/position": {
+      "put": { "operationId": "reorderSection", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Posição atualizada." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/sections/{id}/archive": {
+      "post": { "operationId": "archiveSection", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Seção arquivada." } } }
+    },
+    "/api/sections/{id}/restore": {
+      "post": { "operationId": "restoreSection", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Seção restaurada." } } }
+    },
+    "/api/scenes/{id}/content": {
+      "put": { "operationId": "updateSceneContent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Conteúdo salvo." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/scenes/{id}/revisions": {
+      "get": { "operationId": "listSceneRevisions", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Histórico de revisões imutáveis." } } }
+    },
+    "/api/scenes/{id}/diff": {
+      "get": { "operationId": "diffSceneRevisions", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "from", "in": "query", "required": true, "schema": { "type": "integer" } }, { "name": "to", "in": "query", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Diferença entre revisões." } } }
+    },
+    "/api/scenes/{id}/restore": {
+      "post": { "operationId": "restoreSceneRevision", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Revisão restaurada sem apagar histórico." } } }
+    },
+    "/api/manuscripts/{id}/word-count": {
+      "get": { "operationId": "getManuscriptWordCount", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Contagem de palavras das cenas ativas." } } }
+    },
+    "/api/manuscripts/{id}/snapshots": {
+      "get": { "operationId": "listManuscriptSnapshots", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Snapshots do manuscrito." } } },
+      "post": { "operationId": "createManuscriptSnapshot", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Snapshot imutável criado." } } }
+    },
+    "/api/scenes/{id}/comments": {
+      "get": { "operationId": "listSceneComments", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Comentários ancorados da cena." } } },
+      "post": { "operationId": "createSceneComment", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Comentário ancorado criado." } } }
+    },
+    "/api/comments/{id}/resolve": {
+      "post": { "operationId": "resolveComment", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Comentário resolvido." } } }
+    },
+    "/api/imports/txt": {
+      "post": { "operationId": "importTxt", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "TXT importado." } } }
+    },
+    "/api/imports/markdown": {
+      "post": { "operationId": "importMarkdown", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Markdown importado." } } }
+    },
+    "/api/imports/docx": {
+      "post": { "operationId": "importDocx", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "DOCX importado." } } }
+    },
+    "/api/exports/markdown": {
+      "post": { "operationId": "exportMarkdown", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Markdown exportado." } } }
+    },
+    "/api/exports/docx": {
+      "post": { "operationId": "exportDocx", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "DOCX exportado." } } }
+    },
+    "/api/exports/pdf": {
+      "post": { "operationId": "exportPdf", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "PDF exportado." } } }
+    },
+    "/api/exports/epub": {
+      "post": { "operationId": "exportEpub", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "EPUB exportado." } } }
+    },
+    "/api/catalogs": {
+      "get": { "operationId": "listCatalogs", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Catálogos autorizados." } } },
+      "post": { "operationId": "createCatalog", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Catálogo criado." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/catalogs/{id}": {
+      "patch": { "operationId": "updateCatalog", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Catálogo atualizado." } } }
+    },
+    "/api/catalogs/{id}/fields": {
+      "post": { "operationId": "createCatalogField", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Atributo tipado definido." } } }
+    },
+    "/api/entities": {
+      "get": { "operationId": "listEntities", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Entidades autorizadas." } } },
+      "post": { "operationId": "createEntity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Entidade criada." } } }
+    },
+    "/api/entities/search": {
+      "get": { "operationId": "searchEntitiesByAlias", "security": [{ "browserSession": [] }], "parameters": [{ "name": "q", "in": "query", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Candidatos encontrados sem merge automático." } } }
+    },
+    "/api/entities/{id}": {
+      "get": { "operationId": "getEntity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Detalhes da entidade." }, "404": { "description": "Não encontrada." } } },
+      "patch": { "operationId": "updateEntityIdentity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Identidade atualizada com histórico." } } }
+    },
+    "/api/entities/{id}/archive": {
+      "post": { "operationId": "archiveEntity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Entidade arquivada." } } }
+    },
+    "/api/entities/{id}/restore": {
+      "post": { "operationId": "restoreEntity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Entidade restaurada." } } }
+    },
+    "/api/entities/{id}/facts": {
+      "post": { "operationId": "addEntityFact", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Fato registrado." } } }
+    },
+    "/api/facts/{id}": {
+      "patch": { "operationId": "correctEntityFact", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fato corrigido com histórico." } } }
+    },
+    "/api/entities/{id}/aliases": {
+      "post": { "operationId": "addEntityAlias", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Alias contextual adicionado." } } }
+    },
+    "/api/aliases/{id}": {
+      "delete": { "operationId": "deleteEntityAlias", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Alias desvinculado." } } }
+    },
+    "/api/mentions": {
+      "post": { "operationId": "createEntityMention", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Menção vinculada." } } }
+    },
+    "/api/mentions/{id}": {
+      "patch": { "operationId": "correctEntityMention", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Vínculo corrigido com histórico." } } }
+    },
+    "/api/relationship-types": {
+      "post": { "operationId": "createRelationshipType", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Tipo criado." } } }
+    },
+    "/api/relationships": {
+      "get": { "operationId": "listRelationships", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Relações ativas." } } },
+      "post": { "operationId": "createRelationship", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Relação criada." } } }
+    },
+    "/api/relationships/{id}": {
+      "patch": { "operationId": "updateRelationship", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Relação corrigida." } } },
+      "delete": { "operationId": "revokeRelationship", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Relação revogada." } } }
+    },
+    "/api/evidence": {
+      "post": { "operationId": "attachEvidence", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Evidência anexada." } } }
+    },
+    "/api/curation/items": {
+      "get": { "operationId": "listCurationItems", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Fila de curadoria." } } },
+      "post": { "operationId": "createCurationItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Proposta registrada." } } }
+    },
+    "/api/curation/{id}": {
+      "patch": { "operationId": "editCurationItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Proposta editada." } } }
+    },
+    "/api/curation/{id}/approve": {
+      "post": { "operationId": "approveCurationItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Proposta aprovada." }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/api/curation/{id}/reject": {
+      "post": { "operationId": "rejectCurationItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Proposta rejeitada." } } }
+    },
+    "/api/entities/merge-preview": {
+      "post": { "operationId": "previewEntityMerge", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Simulação sem mutação." } } }
+    },
+    "/api/entities/merge": {
+      "post": { "operationId": "mergeEntities", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Entidades unificadas." } } }
+    },
+    "/api/entity-merges/{id}/undo": {
+      "post": { "operationId": "undoEntityMerge", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Unificação revertida." } } }
+    },
+    "/api/resolution-rules": {
+      "post": { "operationId": "createResolutionRule", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Regra registrada." } } }
+    },
+    "/api/events": {
+      "post": { "operationId": "createNarrativeEvent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Evento registrado." } } }
+    },
+    "/api/events/search": {
+      "get": { "operationId": "searchNarrativeEvents", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Eventos encontrados." } } }
+    },
+    "/api/events/{id}/certainty": {
+      "patch": { "operationId": "updateEventCertainty", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Certeza atualizada." } } }
+    },
+    "/api/events/{id}/inferences": {
+      "post": { "operationId": "createEventInference", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Consequência inferida registrada." } } }
+    },
+    "/api/events/{id}/narrative-position": {
+      "put": { "operationId": "setEventNarrativePosition", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Ordem narrativa atualizada." } } }
+    },
+    "/api/events/{id}/chronology": {
+      "put": { "operationId": "setEventChronology", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Cronologia atualizada." } } }
+    },
+    "/api/events/{id}/perspectives": {
+      "post": { "operationId": "addEventPerspective", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Perspectiva registrada." } } }
+    },
+    "/api/characters/{id}/states": {
+      "get": { "operationId": "listCharacterStates", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Estados do personagem no ponto narrativo." } } },
+      "post": { "operationId": "recordCharacterState", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Estado de personagem registrado." } } }
+    },
+    "/api/characters/{id}/knowledge": {
+      "get": { "operationId": "listCharacterKnowledge", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Conhecimento do personagem no ponto narrativo." } } },
+      "post": { "operationId": "recordCharacterKnowledge", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Conhecimento registrado." } } }
+    },
+    "/api/events/causality": {
+      "get": { "operationId": "listEventCausalities", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Vínculos causais." } } },
+      "post": { "operationId": "linkEventCausality", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Causalidade vinculada." } } }
+    },
+    "/api/events/{id}/refute": {
+      "post": { "operationId": "refuteEvent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Evento refutado com evidência preservando histórico." } } }
+    },
+    "/api/mysteries": {
+      "get": { "operationId": "listMysteries", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Mistérios narrativos." } } },
+      "post": { "operationId": "openMystery", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Mistério aberto." } } }
+    },
+    "/api/mysteries/{id}/clues": {
+      "get": { "operationId": "listMysteryClues", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Pistas do mistério." } } },
+      "post": { "operationId": "addMysteryClue", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Pista vinculada sem resolver o mistério." } } }
+    },
+    "/api/mysteries/{id}/revelations": {
+      "get": { "operationId": "listMysteryRevelations", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Revelações até o ponto narrativo." } } },
+      "post": { "operationId": "addMysteryRevelation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Revelação registrada." } } }
+    },
+    "/api/mysteries/{id}/resolve": {
+      "post": { "operationId": "resolveMystery", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Mistério resolvido preservando pistas e histórico." } } }
+    },
+    "/api/timeline": {
+      "get": { "operationId": "getTimeline", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Ordem cronológica e ordem narrativa." } } }
+    },
+    "/api/sources": {
+      "get": { "operationId": "listResearchSources", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Fontes bibliográficas." } } },
+      "post": { "operationId": "createResearchSource", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Fonte cadastrada." } } }
+    },
+    "/api/sources/{id}": {
+      "get": { "operationId": "getResearchSource", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Fonte autorizada." } } },
+      "patch": { "operationId": "updateResearchSource", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Metadados da fonte atualizados." } } }
+    },
+    "/api/sources/{id}/artifacts": {
+      "post": { "operationId": "linkArtifactToSource", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Documento vinculado à fonte." } } }
+    },
+    "/api/sources/{id}/extract-text": {
+      "post": { "operationId": "extractSourceText", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Texto extraído de documento válido." } } }
+    },
+    "/api/research/notes": {
+      "get": { "operationId": "listResearchNotes", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Notas de pesquisa." } } },
+      "post": { "operationId": "createResearchNote", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Nota de pesquisa registrada." } } }
+    },
+    "/api/scenes/{id}/research-links": {
+      "get": { "operationId": "listSceneResearchLinks", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Vínculos de pesquisa da cena." } } },
+      "post": { "operationId": "linkResearchToScene", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Pesquisa vinculada à cena." } } }
+    },
+    "/api/research/external-search": {
+      "post": { "operationId": "searchExternalSources", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Resultados de busca externa (mock padrão)." } } }
+    },
+    "/api/research/web-capture": {
+      "post": { "operationId": "captureWebSource", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Fonte web capturada com proteção SSRF." } } }
+    },
+    "/api/research/references/{sourceId}": {
+      "get": { "operationId": "openResearchReference", "security": [{ "browserSession": [] }], "parameters": [{ "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Referência autorizada aberta." } } }
+    },
+    "/api/indexing/chunk": {
+      "post": { "operationId": "chunkIndexableContent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Conteúdo segmentado de forma idempotente." } } }
+    },
+    "/api/indexing/chunks": {
+      "get": { "operationId": "listContentChunks", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Chunks indexáveis." } } }
+    },
+    "/api/search/text": {
+      "get": { "operationId": "searchIndexedText", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Resultados textuais." } } }
+    },
+    "/api/indexing/embeddings": {
+      "post": { "operationId": "generateVersionedEmbeddings", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Embeddings versionados gerados ou reutilizados." } } }
+    },
+    "/api/search/similarity": {
+      "post": { "operationId": "searchBySimilarity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Resultados por similaridade." } } }
+    },
+    "/api/search/structured": {
+      "get": { "operationId": "searchStructuredAttributes", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Atributos estruturados." } } }
+    },
+    "/api/search/relations": {
+      "get": { "operationId": "searchRelations", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Travessia segura de relações." } } }
+    },
+    "/api/search/hybrid": {
+      "post": { "operationId": "hybridSearch", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Resultados combinados e deduplicados." } } }
+    },
+    "/api/indexing/invalidate": {
+      "post": { "operationId": "invalidateStaleIndices", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Índices obsoletos invalidados." } } }
+    },
+    "/api/indexing/reindex": {
+      "post": { "operationId": "reindexChangedContent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Reindexação incremental." } } }
+    },
+    "/api/context/build": {
+      "post": { "operationId": "buildAuthorizedContext", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Contexto autorizado montado." } } }
+    },
+    "/api/ai/providers": {
+      "get": { "operationId": "listAIProviders", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Provedores configurados sem segredos." } } },
+      "post": { "operationId": "configureAIProvider", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Provedor configurado." } } }
+    },
+    "/api/ai/skills/model-selection": {
+      "post": { "operationId": "selectModelForSkill", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Modelo selecionado." } } }
+    },
+    "/api/ai/prompts": {
+      "get": { "operationId": "listSkillPrompts", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Versões de prompts." } } },
+      "post": { "operationId": "createSkillPromptVersion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Versão de prompt registrada." } } }
+    },
+    "/api/ai/budget/config": {
+      "post": { "operationId": "configureAIBudget", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Orçamento configurado." } } }
+    },
+    "/api/ai/budget/reserve": {
+      "post": { "operationId": "reserveAIBudget", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Reserva atômica realizada." } } }
+    },
+    "/api/ai/usage/record": {
+      "post": { "operationId": "recordAIUsage", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Consumo registrado de forma idempotente." } } }
+    },
+    "/api/ai/execute-fallback": {
+      "post": { "operationId": "executeAuthorizedFallback", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fallback executado somente em provedores permitidos." } } }
+    },
+    "/api/ai/jobs": {
+      "get": { "operationId": "listAIJobs", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Jobs autorizados." } } },
+      "post": { "operationId": "createAIJob", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Job registrado." } } }
+    },
+    "/api/ai/jobs/{id}/cancel": {
+      "post": { "operationId": "cancelAIJob", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Job cancelado." } } }
+    },
+    "/api/ai/jobs/{id}/complete": {
+      "post": { "operationId": "completeAIJob", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Resultado aplicado." } } }
+    },
+    "/api/ai/intent/interpret": {
+      "post": { "operationId": "interpretLiteraryIntent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Intenção interpretada." } } }
+    },
+    "/api/ai/query-plan": {
+      "post": { "operationId": "planKnowledgeQuery", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Plano de consulta validado." } } }
+    },
+    "/api/ai/conversations": {
+      "get": { "operationId": "listAIConversations", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Conversas ativas do usuário." } } },
+      "post": { "operationId": "createAIConversation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Conversa criada." } } }
+    },
+    "/api/ai/conversations/{id}": {
+      "get": { "operationId": "getAIConversation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Conversa autorizada." } } },
+      "delete": { "operationId": "deleteAIConversation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Conversa excluída." } } }
+    },
+    "/api/ai/conversations/{id}/messages": {
+      "get": { "operationId": "listAIConversationMessages", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Histórico filtrando fontes revogadas." } } },
+      "post": { "operationId": "sendAIConversationMessage", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Resposta mock com evidência ou indicação de ausência." } } }
+    },
+    "/api/extractions/scenes/{sectionId}": {
+      "post": { "operationId": "requestSceneExtraction", "security": [{ "browserSession": [] }], "parameters": [{ "name": "sectionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Extração narrativa executada ou reutilizada de forma idempotente." } } }
+    },
+    "/api/extractions/jobs/{jobId}": {
+      "get": { "operationId": "getExtractionJob", "security": [{ "browserSession": [] }], "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Propostas extraídas." } } }
+    },
+    "/api/extractions/jobs/{jobId}/resolve-candidates": {
+      "post": { "operationId": "resolveExtractionCandidates", "security": [{ "browserSession": [] }], "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Candidatos resolvidos conforme regras sem fundir homônimos." } } }
+    },
+    "/api/extractions/jobs/{jobId}/forward-curation": {
+      "post": { "operationId": "forwardExtractionsToCuration", "security": [{ "browserSession": [] }], "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Propostas encaminhadas à fila de curadoria." } } }
+    },
+    "/api/extractions/scenes/{sectionId}/mark-stale": {
+      "post": { "operationId": "markSceneProposalsStale", "security": [{ "browserSession": [] }], "parameters": [{ "name": "sectionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Propostas marcadas como desatualizadas." } } }
+    },
+    "/api/continuity/detect": {
+      "post": { "operationId": "detectContinuityContradictions", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Contradições reais detectadas sem confundir sonhos." } } }
+    },
+    "/api/continuity/alerts": {
+      "get": { "operationId": "listContinuityAlerts", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Alertas de continuidade." } } }
+    },
+    "/api/continuity/alerts/{id}/resolve": {
+      "post": { "operationId": "resolveContinuityAlert", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Alerta resolvido preservando evidências." } } }
+    },
+    "/api/graph": {
+      "get": { "operationId": "exploreKnowledgeGraph", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Subgrafo autorizado e filtrado." } } }
+    },
+    "/api/graph/expand": {
+      "get": { "operationId": "expandGraphNeighborhood", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Vizinhança expandida sem duplicar nós." } } }
+    },
+    "/api/graph/evidence": {
+      "get": { "operationId": "inspectGraphEvidence", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Evidências da aresta/nó." } } }
+    },
+    "/api/graph/relationships": {
+      "post": { "operationId": "createRelationshipFromGraph", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Relação criada pelo grafo." } } }
+    },
+    "/api/plans": {
+      "get": { "operationId": "listNarrativePlans", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Planos narrativos." } } },
+      "post": { "operationId": "createNarrativePlan", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Plano criado." } } }
+    },
+    "/api/plans/{id}/items": {
+      "get": { "operationId": "listPlannedItems", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Itens planejados." } } },
+      "post": { "operationId": "addPlannedItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Item planejado adicionado." } } }
+    },
+    "/api/plan-items/{id}": {
+      "patch": { "operationId": "editPlannedItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Item editado preservando histórico." } } }
+    },
+    "/api/plans/{id}/kanban": {
+      "get": { "operationId": "getPlanKanban", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Quadro Kanban do plano." } } }
+    },
+    "/api/plan-items/{id}/move": {
+      "patch": { "operationId": "moveKanbanItem", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Item movido no Kanban." } } }
+    },
+    "/api/mind-maps": {
+      "post": { "operationId": "createMindMap", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Mapa mental criado." } } }
+    },
+    "/api/mind-maps/{id}": {
+      "get": { "operationId": "getMindMap", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Mapa mental com nós e arestas." } } }
+    },
+    "/api/mind-maps/{id}/nodes": {
+      "post": { "operationId": "addMindMapNode", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Nó adicionado." } } }
+    },
+    "/api/mind-map-nodes/{id}/position": {
+      "patch": { "operationId": "repositionMindMapNode", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Posição atualizada." } } }
+    },
+    "/api/mind-maps/{id}/edges": {
+      "post": { "operationId": "connectMindMapNodes", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Aresta criada." } } }
+    },
+    "/api/mind-map-nodes/{id}": {
+      "delete": { "operationId": "deleteMindMapNode", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Nó e arestas incidentes removidos." } } }
+    },
+    "/api/mind-map-nodes/{id}/link-entity": {
+      "patch": { "operationId": "linkMindMapNodeEntity", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Nó vinculado à entidade." } } }
+    },
+    "/api/narrative-flows": {
+      "post": { "operationId": "createNarrativeFlow", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Fluxo narrativo de planejamento criado." } } }
+    },
+    "/api/narrative-flows/{id}/branches": {
+      "post": { "operationId": "addNarrativeFlowBranch", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Ramificação narrativa adicionada sem confirmar ocorrência." } } }
+    },
+    "/api/arcs": {
+      "post": { "operationId": "createNarrativeArc", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Arco narrativo criado com escopo de obra." } } }
+    },
+    "/api/arcs/{id}/stages": {
+      "post": { "operationId": "addArcStage", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Etapa vinculada ao arco." } } }
+    },
+    "/api/plan-items/{id}/link-event": {
+      "post": { "operationId": "linkPlannedItemToEvent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Vínculo entre planejado e realizado." } } }
+    },
+    "/api/editorial/guidelines": {
+      "get": { "operationId": "listAuthorialGuidelines", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Diretrizes do escopo." } } },
+      "post": { "operationId": "createAuthorialGuideline", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Diretriz cadastrada." } } }
+    },
+    "/api/editorial/vocabulary": {
+      "get": { "operationId": "listAuthorialVocabulary", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Vocabulário do escopo." } } },
+      "post": { "operationId": "createAuthorialVocabulary", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Termo cadastrado." } } }
+    },
+    "/api/editorial/reviews": {
+      "post": { "operationId": "requestEditorialReview", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Revisão/análise editorial executada sem alterar o original." } } }
+    },
+    "/api/editorial/suggestions": {
+      "get": { "operationId": "listEditorialSuggestions", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Sugestões editoriais com sinalização de obsoletas." } } }
+    },
+    "/api/editorial/suggestions/{id}/accept": {
+      "post": { "operationId": "acceptEditorialSuggestion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Sugestão aplicada em nova revisão." } } }
+    },
+    "/api/editorial/suggestions/{id}": {
+      "patch": { "operationId": "editEditorialSuggestion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Sugestão editada preservando original." } } }
+    },
+    "/api/editorial/suggestions/{id}/reject": {
+      "post": { "operationId": "rejectEditorialSuggestion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Sugestão rejeitada." } } }
+    },
+    "/api/writing-goals": {
+      "post": { "operationId": "setWritingGoal", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Meta de escrita definida." } } }
+    },
+    "/api/works/{id}/writing-evolution": {
+      "get": { "operationId": "getWritingEvolution", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Evolução de escrita com deltas positivos e negativos." } } }
+    },
+    "/api/reports/chapter-sizes": {
+      "get": { "operationId": "getChapterSizesReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Tamanho dos capítulos ativos." } } }
+    },
+    "/api/reports/character-presence": {
+      "get": { "operationId": "getCharacterPresenceReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Menções vs presença física confirmada." } } }
+    },
+    "/api/reports/event-distribution": {
+      "get": { "operationId": "getEventDistributionReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Distribuição de eventos separados por certeza." } } }
+    },
+    "/api/reports/curation-pending": {
+      "get": { "operationId": "getCurationPendingReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Pendências de curadoria." } } }
+    },
+    "/api/reports/open-mysteries": {
+      "get": { "operationId": "getOpenMysteriesReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Mistérios abertos excluindo resolvidos." } } }
+    },
+    "/api/reports/word-frequency": {
+      "get": { "operationId": "getWordFrequencyReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Frequência reproduzível por revisão." } } }
+    },
+    "/api/reports/dialogue-ratio": {
+      "get": { "operationId": "getDialogueRatioReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Proporção diálogo/narração com sinalização de estimativa." } } }
+    },
+    "/api/reports/narrative-tension": {
+      "get": { "operationId": "getNarrativeTensionReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Tensão estimada omitindo capítulos não avaliados." } } }
+    },
+    "/api/reports/ai-consumption": {
+      "get": { "operationId": "getAIConsumptionReport", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Consumo de IA distinguindo estimado de real." } } }
+    },
+    "/api/audit/events": {
+      "get": { "operationId": "listWorkspaceAuditEvents", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Eventos de auditoria do workspace." } } },
+      "post": { "operationId": "recordWorkspaceAuditEvent", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Evento de auditoria registrado." } } }
+    },
+    "/api/notifications": {
+      "get": { "operationId": "listUserNotifications", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Notificações sem texto privado." } } },
+      "post": { "operationId": "createUserNotification", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Notificação criada." } } }
+    },
+    "/api/notifications/{id}/read": {
+      "post": { "operationId": "markNotificationRead", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Notificação marcada como lida." } } }
+    },
+    "/api/privacy/export": {
+      "post": { "operationId": "exportUserData", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Pacote de dados do usuário sem terceiros." } } }
+    },
+    "/api/privacy/delete-requests": {
+      "post": { "operationId": "requestAccountDeletion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Solicitação de exclusão registrada." } } }
+    },
+    "/api/privacy/delete-requests/{id}/execute": {
+      "post": { "operationId": "executeAccountDeletion", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Exclusão executada com invalidação de busca e registro legal." } } }
+    },
+    "/api/ops/health": {
+      "get": { "operationId": "getOperationalHealth", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Saúde operacional restrita a administradores." } } }
+    },
+    "/api/ops/release-readiness": {
+      "post": { "operationId": "validateReleaseIsolation", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Validação de isolamento pré-release e staging." } } }
+    },
+    "/api/ops/staging-publish": {
+      "post": { "operationId": "publishStagingEnvironment", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Ambiente de homologação validado com rollback." } } }
+    },
+    "/api/commercial/plans": {
+      "get": { "operationId": "listCommercialPlans", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Planos comerciais." } } },
+      "post": { "operationId": "createCommercialPlan", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Plano comercial cadastrado." } } }
+    },
+    "/api/workspaces/plan": {
+      "put": { "operationId": "assignWorkspacePlan", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Plano atribuído sem apagar dados." } } }
+    },
+    "/api/ai/credits": {
+      "get": { "operationId": "getAICredits", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Saldo de créditos de IA." } } },
+      "post": { "operationId": "recordAICredits", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Créditos registrados sem saldo negativo não autorizado." } } }
+    },
+    "/api/ai/byok": {
+      "get": { "operationId": "listBYOKConfigs", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Status de BYOK sem expor chave." } } },
+      "post": { "operationId": "configureBYOK", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Chave própria configurada sem retorno." } } }
+    },
+    "/api/billing/checkout": {
+      "post": { "operationId": "startSandboxCheckout", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Checkout sandbox iniciado sem cobrança real." } } }
+    },
+    "/api/billing/webhook": {
+      "post": { "operationId": "processBillingWebhook", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Evento de pagamento processado de forma idempotente." } } }
+    },
+    "/api/billing/subscription": {
+      "get": { "operationId": "getWorkspaceSubscription", "security": [{ "browserSession": [] }], "responses": { "200": { "description": "Assinatura do workspace ativo." } } }
+    },
+    "/api/billing/subscription/cancel-renewal": {
+      "post": { "operationId": "cancelSubscriptionRenewal", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Renovação cancelada conforme provedor." } } }
+    },
+    "/api/scenes/{id}/collab-sync": {
+      "post": { "operationId": "syncSceneCollaboratively", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Edição colaborativa/offline sincronizada com controle otimista." } } }
+    },
+    "/api/ops/production-publish": {
+      "post": { "operationId": "publishProduction", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Smoke checks e TLS validados." } } }
+    },
+    "/api/imports/extract-docx": {
+      "post": { "operationId": "extractDocxStructure", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Estrutura DOCX extraída." } } }
+    },
+    "/api/imports/extract-pdf": {
+      "post": { "operationId": "extractPdfStructure", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Estrutura PDF textual extraída ou estado explícito." } } }
+    },
+    "/api/imports/detect-chapters": {
+      "post": { "operationId": "detectChaptersByRules", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Capítulos identificados por regras preservando todos os blocos." } } }
+    },
+    "/api/ai/local-policy": {
+      "post": { "operationId": "configureLocalModelPolicy", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Política local-only (local-small) configurada." } } }
+    },
+    "/api/imports/disambiguate-chapters": {
+      "post": { "operationId": "disambiguateChaptersWithLocalAI", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Janelas ambíguas classificadas ou mantidas em revisão manual." } } }
+    },
+    "/api/imports/previews": {
+      "post": { "operationId": "createWorkImportPreview", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Prévia privada de importação criada sem criar obra." } } }
+    },
+    "/api/imports/previews/{id}": {
+      "get": { "operationId": "getWorkImportPreview", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Prévia de importação autorizada." } } }
+    },
+    "/api/imports/previews/{id}/chapters": {
+      "patch": { "operationId": "updateWorkImportChapters", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Divisão de capítulos atualizada com controle otimista." } } }
+    },
+    "/api/imports/previews/{id}/commit": {
+      "post": { "operationId": "commitWorkImport", "security": [{ "browserSession": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Obra, manuscrito e capítulos importados atomicamente." } } }
+    },
+    "/api/imports/ocr-pdf": {
+      "post": { "operationId": "extractScannedPdfOcr", "security": [{ "browserSession": [] }], "parameters": [{ "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Texto extraído via OCR local sem duplicar páginas textuais." } } }
     }
   },
   "components": {
@@ -215,7 +852,25 @@
       "Invitation": { "type": "object", "additionalProperties": false, "required": ["id", "email", "role", "token", "expiresAt"], "properties": { "id": { "type": "string", "format": "uuid" }, "email": { "type": "string", "format": "email" }, "role": { "type": "string" }, "token": { "type": "string", "minLength": 64, "maxLength": 64 }, "expiresAt": { "type": "string", "format": "date-time" } } },
       "Member": { "type": "object", "additionalProperties": false, "required": ["subject", "role"], "properties": { "subject": { "type": "string" }, "role": { "type": "string", "enum": ["OWNER", "EDITOR", "REVIEWER", "VIEWER"] } } },
       "MemberList": { "type": "object", "additionalProperties": false, "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Member" } } } },
-      "MemberRoleUpdate": { "type": "object", "additionalProperties": false, "required": ["role"], "properties": { "role": { "type": "string", "enum": ["OWNER", "EDITOR", "REVIEWER", "VIEWER"] } } }
+      "MemberRoleUpdate": { "type": "object", "additionalProperties": false, "required": ["role"], "properties": { "role": { "type": "string", "enum": ["OWNER", "EDITOR", "REVIEWER", "VIEWER"] } } },
+      "Universe": { "type": "object", "additionalProperties": false, "required": ["id", "workspaceId", "name", "description", "version"], "properties": { "id": { "type": "string", "format": "uuid" }, "workspaceId": { "type": "string", "format": "uuid" }, "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": { "type": "string", "maxLength": 4000 }, "version": { "type": "integer", "minimum": 1 }, "archivedAt": { "type": "string", "format": "date-time" } } },
+      "UniverseCreate": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": { "type": "string", "maxLength": 4000 } } },
+      "UniverseUpdate": { "type": "object", "additionalProperties": false, "required": ["name", "expectedVersion"], "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": { "type": "string", "maxLength": 4000 }, "expectedVersion": { "type": "integer", "minimum": 1 } } },
+      "UniverseList": { "type": "object", "additionalProperties": false, "required": ["items", "limit", "offset"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Universe" } }, "limit": { "type": "integer" }, "offset": { "type": "integer" } } },
+      "Work": { "type": "object", "additionalProperties": false, "required": ["id", "workspaceId", "title", "synopsis", "genre", "language", "restricted", "version"], "properties": { "id": { "type": "string", "format": "uuid" }, "workspaceId": { "type": "string", "format": "uuid" }, "universeId": { "type": ["string", "null"], "format": "uuid" }, "title": { "type": "string", "minLength": 1, "maxLength": 200 }, "synopsis": { "type": "string", "maxLength": 8000 }, "genre": { "type": "string", "maxLength": 120 }, "language": { "type": "string", "minLength": 2, "maxLength": 20 }, "restricted": { "type": "boolean" }, "version": { "type": "integer", "minimum": 1 }, "archivedAt": { "type": "string", "format": "date-time" } } },
+      "WorkCreate": { "type": "object", "additionalProperties": false, "required": ["title"], "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 200 }, "universeId": { "type": ["string", "null"], "format": "uuid" }, "synopsis": { "type": "string", "maxLength": 8000 }, "genre": { "type": "string", "maxLength": 120 }, "language": { "type": "string", "minLength": 2, "maxLength": 20 } } },
+      "WorkUpdate": { "type": "object", "additionalProperties": false, "required": ["title", "expectedVersion"], "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 200 }, "synopsis": { "type": "string", "maxLength": 8000 }, "genre": { "type": "string", "maxLength": 120 }, "language": { "type": "string", "minLength": 2, "maxLength": 20 }, "expectedVersion": { "type": "integer", "minimum": 1 } } },
+      "WorkUniverseLink": { "type": "object", "additionalProperties": false, "required": ["expectedVersion"], "properties": { "universeId": { "type": ["string", "null"], "format": "uuid" }, "expectedVersion": { "type": "integer", "minimum": 1 } } },
+      "WorkList": { "type": "object", "additionalProperties": false, "required": ["items", "limit", "offset"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Work" } }, "limit": { "type": "integer" }, "offset": { "type": "integer" } } },
+      "WorkPermissionEntry": { "type": "object", "additionalProperties": false, "required": ["subject", "accessLevel"], "properties": { "subject": { "type": "string", "minLength": 1 }, "accessLevel": { "type": "string", "enum": ["READ", "WRITE", "ADMIN"] } } },
+      "WorkPermissionsUpdate": { "type": "object", "additionalProperties": false, "required": ["restricted", "members"], "properties": { "restricted": { "type": "boolean" }, "members": { "type": "array", "items": { "$ref": "#/components/schemas/WorkPermissionEntry" } } } },
+      "WorkPermissions": { "type": "object", "additionalProperties": false, "required": ["workId", "restricted", "members"], "properties": { "workId": { "type": "string", "format": "uuid" }, "restricted": { "type": "boolean" }, "members": { "type": "array", "items": { "$ref": "#/components/schemas/WorkPermissionEntry" } } } },
+      "ArtifactUploadInit": { "type": "object", "additionalProperties": false, "required": ["filename", "mimeType", "sizeBytes"], "properties": { "filename": { "type": "string", "minLength": 1, "maxLength": 255 }, "mimeType": { "type": "string", "minLength": 3, "maxLength": 120 }, "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 26214400 }, "workId": { "type": ["string", "null"], "format": "uuid" } } },
+      "ArtifactUploadReservation": { "type": "object", "additionalProperties": false, "required": ["id", "quarantineKey", "uploadUrl", "expiresAt", "maxSizeBytes", "status"], "properties": { "id": { "type": "string", "format": "uuid" }, "quarantineKey": { "type": "string" }, "uploadUrl": { "type": "string" }, "expiresAt": { "type": "string", "format": "date-time" }, "maxSizeBytes": { "type": "integer" }, "status": { "type": "string", "const": "UPLOAD_PENDING" } } },
+      "ArtifactUploadComplete": { "type": "object", "additionalProperties": false, "required": ["sha256"], "properties": { "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } },
+      "Artifact": { "type": "object", "additionalProperties": false, "required": ["id", "workspaceId", "filename", "mimeType", "sizeBytes", "quarantineKey", "status", "version"], "properties": { "id": { "type": "string", "format": "uuid" }, "workspaceId": { "type": "string", "format": "uuid" }, "workId": { "type": ["string", "null"], "format": "uuid" }, "name": { "type": "string" }, "filename": { "type": "string" }, "description": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } }, "mimeType": { "type": "string" }, "sizeBytes": { "type": "integer" }, "sha256": { "type": "string" }, "quarantineKey": { "type": "string" }, "storageKey": { "type": "string" }, "status": { "type": "string", "enum": ["UPLOAD_PENDING", "QUARANTINED", "SCANNING", "AVAILABLE", "REJECTED"] }, "scanResult": { "type": "string" }, "downloadUrl": { "type": "string" }, "version": { "type": "integer", "minimum": 1 }, "currentVersionNumber": { "type": "integer", "minimum": 1 } } },
+      "ArtifactList": { "type": "object", "additionalProperties": false, "required": ["items", "limit", "offset"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Artifact" } }, "limit": { "type": "integer" }, "offset": { "type": "integer" } } },
+      "StorageUsage": { "type": "object", "additionalProperties": false, "required": ["workspaceId", "totalBytes", "versionCount", "artifactCount"], "properties": { "workspaceId": { "type": "string", "format": "uuid" }, "totalBytes": { "type": "integer" }, "versionCount": { "type": "integer" }, "artifactCount": { "type": "integer" } } }
     }
   }
 }
