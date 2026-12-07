@@ -16,7 +16,258 @@ import (
 	"github.com/dev-gonzo/saas-bear-lore/core-api/internal/rbac"
 )
 
-var chapterRulePattern = regexp.MustCompile(`(?i)^(cap[ií]tulo|chapter|pr[oó]logo|ep[ií]logo)\b.*`)
+var chapterRulePattern = regexp.MustCompile(`(?i)^(cap[ií]tulo|chapter|pr[oó]logo|ep[ií]logo|pref[aá]cio|preface|introdu[çc][aã]o|dedicat[oó]ria|agradecimentos|ep[ií]grafe|posf[aá]cio|sobre o autor)\b.*`)
+
+type docxRun struct {
+	Text      string `json:"text"`
+	Bold      bool   `json:"bold,omitempty"`
+	Italic    bool   `json:"italic,omitempty"`
+	Underline bool   `json:"underline,omitempty"`
+}
+
+func parseDocxBlocks(xmlBytes []byte) []map[string]any {
+	dec := xml.NewDecoder(bytes.NewReader(xmlBytes))
+	blocks := make([]map[string]any, 0)
+	idx := 0
+
+	var inP, inPPr, inR, inRPr, inT bool
+	var style, align string
+	var isDropCap, pageBreakBefore, sawPageBreakInP bool
+	var curRun docxRun
+	var runs []docxRun
+	var rawBuf strings.Builder
+	var pendingDropCap string
+	var pendingPageBreak bool
+
+	isTruthyVal := func(attrs []xml.Attr) bool {
+		for _, a := range attrs {
+			if a.Name.Local == "val" {
+				v := strings.ToLower(strings.TrimSpace(a.Value))
+				return v != "0" && v != "false" && v != "none"
+			}
+		}
+		return true
+	}
+
+	appendRun := func(r docxRun) {
+		if r.Text == "" {
+			return
+		}
+		if n := len(runs); n > 0 && runs[n-1].Bold == r.Bold && runs[n-1].Italic == r.Italic && runs[n-1].Underline == r.Underline {
+			runs[n-1].Text += r.Text
+			return
+		}
+		runs = append(runs, r)
+	}
+
+	flushBlock := func(rawText, blkStyle, blkAlign string, blkPB bool, blkRuns []docxRun) {
+		txt := strings.TrimSpace(rawText)
+		if txt == "" {
+			return
+		}
+		if blkStyle == "" {
+			blkStyle = "Normal"
+		}
+		// Trim leading/trailing whitespace on runs to match txt
+		for len(blkRuns) > 0 {
+			trimmed := strings.TrimLeft(blkRuns[0].Text, " \t\r\n")
+			if trimmed == "" {
+				blkRuns = blkRuns[1:]
+				continue
+			}
+			blkRuns[0].Text = trimmed
+			break
+		}
+		for len(blkRuns) > 0 {
+			last := len(blkRuns) - 1
+			trimmed := strings.TrimRight(blkRuns[last].Text, " \t\r\n")
+			if trimmed == "" {
+				blkRuns = blkRuns[:last]
+				continue
+			}
+			blkRuns[last].Text = trimmed
+			break
+		}
+		idx++
+		blk := map[string]any{
+			"blockId": "b-" + itoaSimple(idx),
+			"order":   idx,
+			"style":   blkStyle,
+			"text":    txt,
+		}
+		if blkAlign != "" {
+			blk["align"] = blkAlign
+		}
+		if blkPB {
+			blk["pageBreakBefore"] = true
+		}
+		if len(blkRuns) > 0 {
+			blk["runs"] = blkRuns
+		}
+		blocks = append(blocks, blk)
+	}
+
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "p":
+				inP = true
+				inPPr, inR, inRPr, inT = false, false, false, false
+				style, align = "", ""
+				isDropCap, pageBreakBefore, sawPageBreakInP = false, false, false
+				runs = nil
+				rawBuf.Reset()
+			case "pPr":
+				if inP {
+					inPPr = true
+				}
+			case "pStyle":
+				if inPPr {
+					for _, a := range t.Attr {
+						if a.Name.Local == "val" {
+							style = strings.TrimSpace(a.Value)
+						}
+					}
+					if strings.EqualFold(style, "Capitular") || strings.Contains(strings.ToLower(style), "dropcap") {
+						isDropCap = true
+					}
+				}
+			case "framePr":
+				if inPPr {
+					for _, a := range t.Attr {
+						if a.Name.Local == "dropCap" && strings.ToLower(a.Value) != "none" {
+							isDropCap = true
+						}
+					}
+				}
+			case "pageBreakBefore":
+				if inPPr && isTruthyVal(t.Attr) {
+					pageBreakBefore = true
+				}
+			case "jc":
+				if inPPr {
+					for _, a := range t.Attr {
+						if a.Name.Local == "val" {
+							switch strings.ToLower(a.Value) {
+							case "center":
+								align = "center"
+							case "right":
+								align = "right"
+							case "both", "distribute":
+								align = "justify"
+							case "left":
+								align = "left"
+							}
+						}
+					}
+				}
+			case "r":
+				if inP {
+					inR = true
+					curRun = docxRun{}
+				}
+			case "rPr":
+				if inR {
+					inRPr = true
+				}
+			case "b":
+				if inRPr {
+					curRun.Bold = isTruthyVal(t.Attr)
+				}
+			case "i":
+				if inRPr {
+					curRun.Italic = isTruthyVal(t.Attr)
+				}
+			case "u":
+				if inRPr {
+					curRun.Underline = isTruthyVal(t.Attr)
+				}
+			case "t":
+				if inR {
+					inT = true
+				}
+			case "tab":
+				if inR {
+					rawBuf.WriteByte(' ')
+					curRun.Text += " "
+				}
+			case "br":
+				if inR {
+					isPage := false
+					for _, a := range t.Attr {
+						if a.Name.Local == "type" && strings.EqualFold(a.Value, "page") {
+							isPage = true
+						}
+					}
+					if isPage {
+						sawPageBreakInP = true
+					} else {
+						rawBuf.WriteByte(' ')
+						curRun.Text += " "
+					}
+				}
+			}
+		case xml.CharData:
+			if inT && inR {
+				s := string(t)
+				rawBuf.WriteString(s)
+				curRun.Text += s
+			}
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "t":
+				inT = false
+			case "rPr":
+				inRPr = false
+			case "r":
+				if inR {
+					appendRun(curRun)
+					inR = false
+				}
+			case "pPr":
+				inPPr = false
+			case "p":
+				if inP {
+					raw := rawBuf.String()
+					if isDropCap && strings.TrimSpace(raw) != "" {
+						pendingDropCap += strings.TrimSpace(raw)
+						if pageBreakBefore || sawPageBreakInP {
+							pendingPageBreak = true
+						}
+					} else if strings.TrimSpace(raw) == "" {
+						if pageBreakBefore || sawPageBreakInP {
+							pendingPageBreak = true
+						}
+					} else {
+						combinedRaw := raw
+						combinedRuns := runs
+						if pendingDropCap != "" {
+							combinedRaw = pendingDropCap + raw
+							combinedRuns = append([]docxRun{{Text: pendingDropCap}}, runs...)
+							pendingDropCap = ""
+						}
+						pb := pageBreakBefore || pendingPageBreak
+						pendingPageBreak = false
+						flushBlock(combinedRaw, style, align, pb, combinedRuns)
+						if sawPageBreakInP {
+							pendingPageBreak = true
+						}
+					}
+					inP = false
+				}
+			}
+		}
+	}
+	if pendingDropCap != "" {
+		flushBlock(pendingDropCap, "Normal", "", pendingPageBreak, []docxRun{{Text: pendingDropCap}})
+	}
+	return blocks
+}
 
 func registerImportStructureRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVerifier) {
 	// UC-278: Extrair estrutura de DOCX (blocos ordenados com estilos/títulos)
@@ -29,7 +280,7 @@ func registerImportStructureRoutes(mux *http.ServeMux, db *sql.DB, services *aut
 		var p struct {
 			ContentBase64 string `json:"contentBase64"`
 		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2097152)).Decode(&p) != nil {
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024*1024)).Decode(&p) != nil {
 			writeProblem(w, 400, problem{Title: "Invalid DOCX payload", Status: 400, Code: "IMPORT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -55,36 +306,7 @@ func registerImportStructureRoutes(mux *http.ServeMux, db *sql.DB, services *aut
 				if err == nil {
 					xmlBytes, _ := io.ReadAll(rc)
 					rc.Close()
-					dec := xml.NewDecoder(bytes.NewReader(xmlBytes))
-					var inP bool
-					var buf strings.Builder
-					idx := 0
-					for {
-						tok, err := dec.Token()
-						if err != nil {
-							break
-						}
-						switch t := tok.(type) {
-						case xml.StartElement:
-							if t.Name.Local == "p" {
-								inP = true
-								buf.Reset()
-							}
-						case xml.CharData:
-							if inP {
-								buf.Write(t)
-							}
-						case xml.EndElement:
-							if t.Name.Local == "p" && inP {
-								txt := strings.TrimSpace(buf.String())
-								if txt != "" {
-									idx++
-									blocks = append(blocks, map[string]any{"blockId": "b-" + itoaSimple(idx), "order": idx, "style": "Normal", "text": txt})
-								}
-								inP = false
-							}
-						}
-					}
+					blocks = append(blocks, parseDocxBlocks(xmlBytes)...)
 				}
 			}
 		}
@@ -108,7 +330,7 @@ func registerImportStructureRoutes(mux *http.ServeMux, db *sql.DB, services *aut
 		var p struct {
 			ContentBase64 string `json:"contentBase64"`
 		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2097152)).Decode(&p) != nil {
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024*1024)).Decode(&p) != nil {
 			writeProblem(w, 400, problem{Title: "Invalid PDF payload", Status: 400, Code: "IMPORT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}

@@ -152,6 +152,26 @@ func registerWorkRoutes(mux *http.ServeMux, sessions *auth.Manager, core *client
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	mux.HandleFunc("POST /api/works/{id}/duplicate", func(w http.ResponseWriter, r *http.Request) {
+		session, _, err := sessions.Session(r)
+		if err != nil || r.Header.Get("X-CSRF-Token") != session.CSRF {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if session.WorkspaceID == "" {
+			http.Error(w, "workspace unavailable", 403)
+			return
+		}
+		raw, status, err := core.ProxyManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("id")+"/duplicate", session.Subject, session.WorkspaceID, map[string]any{}, http.StatusCreated)
+		if err != nil {
+			http.Error(w, "duplicate failed", status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write(raw)
+	})
+
 	mux.HandleFunc("PUT /api/works/{id}/permissions", func(w http.ResponseWriter, r *http.Request) {
 		session, _, err := sessions.Session(r)
 		if err != nil || r.Header.Get("X-CSRF-Token") != session.CSRF {

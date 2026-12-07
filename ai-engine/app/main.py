@@ -4,8 +4,8 @@ from fastapi import FastAPI, Header, HTTPException
 
 from app.config import get_settings
 from app.gateway import GatewayError, LiteLLMClient
-from app.schemas import ArtifactScanJobRequest, AuthorizedMockRequest, HealthStatus, MockCompletionRequest, MockCompletionResponse
-from app.worker import artifact_scan
+from app.schemas import ArtifactScanJobRequest, AuthorizedMockRequest, HealthStatus, ManuscriptReviewJobRequest, MockCompletionRequest, MockCompletionResponse
+from app.worker import artifact_scan, manuscript_review
 
 settings = get_settings()
 app = FastAPI(title="Bear Lore AI Engine", version="0.1.0", docs_url=None, redoc_url=None)
@@ -48,5 +48,17 @@ def enqueue_artifact_scan(request: ArtifactScanJobRequest) -> dict[str, str]:
         version=request.version,
         idempotency_key=request.idempotency_key,
         download_path=request.download_path,
+    )
+    return {"status": "queued", "taskId": str(task.id)}
+
+
+@app.post("/internal/jobs/manuscript-review", status_code=202)
+def enqueue_manuscript_review(request: ManuscriptReviewJobRequest) -> dict[str, str]:
+    task = manuscript_review.delay(
+        job_id=request.job_id,
+        work_id=request.work_id,
+        workspace_id=request.workspace_id,
+        subject=request.subject,
+        language=request.language,
     )
     return {"status": "queued", "taskId": str(task.id)}

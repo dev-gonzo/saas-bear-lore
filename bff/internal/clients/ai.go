@@ -45,3 +45,27 @@ func (c *AIClient) Mock(ctx context.Context, subject, tenantID, prompt string) (
 	var result MockResult
 	return result, json.NewDecoder(resp.Body).Decode(&result)
 }
+
+func (c *AIClient) EnqueueManuscriptReview(ctx context.Context, jobID, workID, workspaceID, subject, language string) error {
+	body, _ := json.Marshal(map[string]string{
+		"job_id":       jobID,
+		"work_id":      workID,
+		"workspace_id": workspaceID,
+		"subject":      subject,
+		"language":     language,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/internal/jobs/manuscript-review", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("ai engine rejected review job")
+	}
+	return nil
+}

@@ -512,6 +512,8 @@ func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, ser
 	registerArtifactRoutes(mux, db, services)
 	registerArtifactLifecycleRoutes(mux, db, services)
 	registerManuscriptRoutes(mux, db, services)
+	registerLayoutRoutes(mux, db, services)
+	registerReviewRoutes(mux, db, services)
 	registerManuscriptRevisionRoutes(mux, db, services)
 	registerManuscriptIORoutes(mux, db, services)
 	registerCatalogRoutes(mux, db, services)

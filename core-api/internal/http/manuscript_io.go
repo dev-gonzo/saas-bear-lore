@@ -109,6 +109,20 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 		commitImport(w, r, db, subject, workspaceID, p.WorkID, p.Title, nodes)
 	})
 
+	type exportRequest struct {
+		ManuscriptID string   `json:"manuscriptId"`
+		SnapshotID   string   `json:"snapshotId"`
+		SectionIDs   []string `json:"sectionIds"`
+	}
+	validSectionIDs := func(ids []string) bool {
+		for _, id := range ids {
+			if !uuidPattern.MatchString(id) {
+				return false
+			}
+		}
+		return true
+	}
+
 	// UC-101: Exportar Markdown
 	mux.HandleFunc("POST /internal/exports/markdown", func(w http.ResponseWriter, r *http.Request) {
 		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
@@ -116,11 +130,8 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			return
 		}
 		subject, workspaceID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id"))
-		var p struct {
-			ManuscriptID string `json:"manuscriptId"`
-			SnapshotID   string `json:"snapshotId"`
-		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) {
+		var p exportRequest
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) || !validSectionIDs(p.SectionIDs) {
 			writeProblem(w, 400, problem{Title: "Invalid export", Status: 400, Code: "EXPORT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -128,7 +139,7 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			writeProblem(w, 403, problem{Title: "Manuscript forbidden", Status: 403, Code: "MANUSCRIPT_FORBIDDEN", CorrelationID: correlationID(r)})
 			return
 		}
-		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID)
+		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
 		if err != nil {
 			writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
@@ -143,11 +154,8 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			return
 		}
 		subject, workspaceID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id"))
-		var p struct {
-			ManuscriptID string `json:"manuscriptId"`
-			SnapshotID   string `json:"snapshotId"`
-		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) {
+		var p exportRequest
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) || !validSectionIDs(p.SectionIDs) {
 			writeProblem(w, 400, problem{Title: "Invalid export", Status: 400, Code: "EXPORT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -155,15 +163,21 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			writeProblem(w, 403, problem{Title: "Manuscript forbidden", Status: 403, Code: "MANUSCRIPT_FORBIDDEN", CorrelationID: correlationID(r)})
 			return
 		}
-		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID)
-		if err != nil {
-			writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
-			return
+		var docxBytes []byte
+		if p.SnapshotID == "" {
+			docxBytes, _ = buildStructuredDocxBytes(r, db, p.ManuscriptID, workspaceID, p.SectionIDs)
 		}
-		docxBytes, err := buildDocxBytes(md)
-		if err != nil {
-			writeProblem(w, 503, problem{Title: "Export failed", Status: 503, Code: "EXPORT_FAILED", CorrelationID: correlationID(r)})
-			return
+		if len(docxBytes) == 0 {
+			md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
+			if err != nil {
+				writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
+				return
+			}
+			docxBytes, err = buildDocxBytes(md)
+			if err != nil {
+				writeProblem(w, 503, problem{Title: "Export failed", Status: 503, Code: "EXPORT_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
 		}
 		writeJSON(w, 200, map[string]any{"format": "docx", "contentBase64": base64.StdEncoding.EncodeToString(docxBytes), "sizeBytes": len(docxBytes)})
 	})
@@ -175,11 +189,8 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			return
 		}
 		subject, workspaceID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id"))
-		var p struct {
-			ManuscriptID string `json:"manuscriptId"`
-			SnapshotID   string `json:"snapshotId"`
-		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) {
+		var p exportRequest
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) || !validSectionIDs(p.SectionIDs) {
 			writeProblem(w, 400, problem{Title: "Invalid export", Status: 400, Code: "EXPORT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -187,12 +198,18 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			writeProblem(w, 403, problem{Title: "Manuscript forbidden", Status: 403, Code: "MANUSCRIPT_FORBIDDEN", CorrelationID: correlationID(r)})
 			return
 		}
-		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID)
-		if err != nil {
-			writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
-			return
+		var pdfBytes []byte
+		if p.SnapshotID == "" {
+			pdfBytes, _ = buildStructuredPdfBytes(r, db, p.ManuscriptID, workspaceID, p.SectionIDs)
 		}
-		pdfBytes := buildPdfBytes(md)
+		if len(pdfBytes) == 0 {
+			md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
+			if err != nil {
+				writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
+				return
+			}
+			pdfBytes = buildPdfBytes(md)
+		}
 		writeJSON(w, 200, map[string]any{"format": "pdf", "contentBase64": base64.StdEncoding.EncodeToString(pdfBytes), "sizeBytes": len(pdfBytes)})
 	})
 
@@ -203,11 +220,8 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			return
 		}
 		subject, workspaceID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id"))
-		var p struct {
-			ManuscriptID string `json:"manuscriptId"`
-			SnapshotID   string `json:"snapshotId"`
-		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) {
+		var p exportRequest
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&p) != nil || !uuidPattern.MatchString(p.ManuscriptID) || !validSectionIDs(p.SectionIDs) {
 			writeProblem(w, 400, problem{Title: "Invalid export", Status: 400, Code: "EXPORT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -215,7 +229,7 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			writeProblem(w, 403, problem{Title: "Manuscript forbidden", Status: 403, Code: "MANUSCRIPT_FORBIDDEN", CorrelationID: correlationID(r)})
 			return
 		}
-		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID)
+		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
 		if err != nil {
 			writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
@@ -401,7 +415,7 @@ func parseDocxParagraphs(raw []byte) ([]tiptapNode, error) {
 	return nil, fmt.Errorf("word/document.xml missing")
 }
 
-func buildExportMarkdown(r *http.Request, db *sql.DB, manuscriptID, workspaceID, snapshotID string) (string, error) {
+func buildExportMarkdown(r *http.Request, db *sql.DB, manuscriptID, workspaceID, snapshotID string, sectionIDs []string) (string, error) {
 	if snapshotID != "" {
 		if !uuidPattern.MatchString(snapshotID) {
 			return "", fmt.Errorf("invalid snapshotId")
@@ -412,25 +426,109 @@ func buildExportMarkdown(r *http.Request, db *sql.DB, manuscriptID, workspaceID,
 		}
 		return plain, nil
 	}
-	rows, err := db.QueryContext(r.Context(), "SELECT section_type,title,plain_text FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND archived_at IS NULL ORDER BY position ASC, created_at ASC", manuscriptID, workspaceID)
+	var allowed map[string]bool
+	if len(sectionIDs) > 0 {
+		allowed = make(map[string]bool, len(sectionIDs))
+		for _, id := range sectionIDs {
+			allowed[id] = true
+		}
+	}
+	rows, err := db.QueryContext(r.Context(), "SELECT id::text,section_type,title,plain_text,content_json FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND archived_at IS NULL ORDER BY position ASC, created_at ASC", manuscriptID, workspaceID)
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
 	var out strings.Builder
 	for rows.Next() {
-		var secType, title, plain string
-		if rows.Scan(&secType, &title, &plain) == nil {
+		var secID, secType, title, plain string
+		var rawJSON []byte
+		if rows.Scan(&secID, &secType, &title, &plain, &rawJSON) == nil {
+			if allowed != nil && !allowed[secID] {
+				continue
+			}
 			if secType == "PART" {
 				out.WriteString("# " + title + "\n\n")
 			} else if secType == "CHAPTER" {
 				out.WriteString("## " + title + "\n\n")
-			} else if plain != "" {
-				out.WriteString(plain + "\n\n")
+				if mdBody := tiptapJSONToMarkdown(rawJSON); mdBody != "" {
+					out.WriteString(mdBody + "\n\n")
+				} else if strings.TrimSpace(plain) != "" {
+					out.WriteString(strings.TrimSpace(plain) + "\n\n")
+				}
+			} else if strings.TrimSpace(plain) != "" {
+				out.WriteString(strings.TrimSpace(plain) + "\n\n")
 			}
 		}
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+func tiptapJSONToMarkdown(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var doc struct {
+		Content []tiptapNode `json:"content"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Content) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	for _, n := range doc.Content {
+		switch n.Type {
+		case "editorialBreak":
+			continue
+		case "horizontalRule":
+			out.WriteString("---\n\n")
+		case "heading":
+			lvl := 1
+			if v, ok := n.Attrs["level"].(float64); ok && v >= 1 && v <= 6 {
+				lvl = int(v)
+			}
+			txt := strings.TrimSpace(tiptapInlineToMarkdown(n.Content))
+			if txt != "" {
+				out.WriteString(strings.Repeat("#", lvl) + " " + txt + "\n\n")
+			}
+		default:
+			txt := strings.TrimSpace(tiptapInlineToMarkdown(n.Content))
+			if txt != "" {
+				out.WriteString(txt + "\n\n")
+			}
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+func tiptapInlineToMarkdown(nodes []tiptapNode) string {
+	var b strings.Builder
+	for _, n := range nodes {
+		if n.Type == "hardBreak" {
+			b.WriteString("\n")
+			continue
+		}
+		if n.Type != "text" {
+			b.WriteString(tiptapInlineToMarkdown(n.Content))
+			continue
+		}
+		txt := n.Text
+		hasBold, hasItalic := false, false
+		for _, m := range n.Marks {
+			if m.Type == "bold" {
+				hasBold = true
+			} else if m.Type == "italic" {
+				hasItalic = true
+			}
+		}
+		if hasBold && hasItalic {
+			txt = "***" + txt + "***"
+		} else if hasBold {
+			txt = "**" + txt + "**"
+		} else if hasItalic {
+			txt = "*" + txt + "*"
+		}
+		b.WriteString(txt)
+	}
+	return b.String()
 }
 
 func buildDocxBytes(content string) ([]byte, error) {

@@ -10,16 +10,18 @@ import (
 )
 
 type Work struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspaceId"`
-	UniverseID  *string `json:"universeId"`
-	Title       string  `json:"title"`
-	Synopsis    string  `json:"synopsis"`
-	Genre       string  `json:"genre"`
-	Language    string  `json:"language"`
-	Restricted  bool    `json:"restricted"`
-	Version     int     `json:"version"`
-	ArchivedAt  string  `json:"archivedAt,omitempty"`
+	ID          string   `json:"id"`
+	WorkspaceID string   `json:"workspaceId"`
+	UniverseID  *string  `json:"universeId"`
+	Title       string   `json:"title"`
+	Synopsis    string   `json:"synopsis"`
+	Genre       string   `json:"genre"`
+	Authors     []string `json:"authors"`
+	Language    string   `json:"language"`
+	Restricted   bool     `json:"restricted"`
+	Version      int      `json:"version"`
+	ArchivedAt   string   `json:"archivedAt,omitempty"`
+	ChapterCount int      `json:"chapterCount"`
 }
 
 type WorkPermissionEntry struct {

@@ -14,10 +14,36 @@ import (
 	"github.com/dev-gonzo/saas-bear-lore/core-api/internal/rbac"
 )
 
+type importRun struct {
+	Text      string `json:"text"`
+	Bold      bool   `json:"bold,omitempty"`
+	Italic    bool   `json:"italic,omitempty"`
+	Underline bool   `json:"underline,omitempty"`
+}
+
 type importBlock struct {
-	BlockID string `json:"blockId"`
-	Page    int    `json:"page,omitempty"`
-	Text    string `json:"text"`
+	BlockID         string      `json:"blockId"`
+	Page            int         `json:"page,omitempty"`
+	Style           string      `json:"style,omitempty"`
+	Align           string      `json:"align,omitempty"`
+	PageBreakBefore bool        `json:"pageBreakBefore,omitempty"`
+	Text            string      `json:"text"`
+	Runs            []importRun `json:"runs,omitempty"`
+}
+
+func isImportHeading1Style(style string) bool {
+	s := strings.ToLower(strings.TrimSpace(style))
+	return s == "ttulo1" || s == "titulo1" || s == "título 1" || s == "heading1" || s == "heading 1"
+}
+
+func isImportHeading2Style(style string) bool {
+	s := strings.ToLower(strings.TrimSpace(style))
+	return s == "ttulo2" || s == "titulo2" || s == "título 2" || s == "heading2" || s == "heading 2"
+}
+
+func isImportTitleStyle(style string) bool {
+	s := strings.ToLower(strings.TrimSpace(style))
+	return s == "ttulo" || s == "titulo" || s == "title"
 }
 
 type importChapterPlan struct {
@@ -39,7 +65,7 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 			ProposedTitle string        `json:"proposedTitle"`
 			Blocks        []importBlock `json:"blocks"`
 		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1048576)).Decode(&p) != nil || len(p.Blocks) == 0 {
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024*1024)).Decode(&p) != nil || len(p.Blocks) == 0 {
 			writeProblem(w, 400, problem{Title: "Invalid import preview", Status: 400, Code: "IMPORT_PREVIEW_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -70,17 +96,33 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 		// Build initial chapter division by rules preserving all blocks
 		chapters := make([]importChapterPlan, 0)
 		for i, b := range p.Blocks {
-			if chapterRulePattern.MatchString(strings.TrimSpace(b.Text)) {
+			trimmed := strings.TrimSpace(b.Text)
+			if chapterRulePattern.MatchString(trimmed) || isImportHeading1Style(b.Style) {
 				if len(chapters) > 0 {
 					chapters[len(chapters)-1].EndBlockIndex = i - 1
 				}
-				chapters = append(chapters, importChapterPlan{Title: strings.TrimSpace(b.Text), StartBlockIndex: i, EndBlockIndex: len(p.Blocks) - 1})
+				chapters = append(chapters, importChapterPlan{Title: trimmed, StartBlockIndex: i, EndBlockIndex: len(p.Blocks) - 1})
 			}
 		}
 		if len(chapters) == 0 {
 			chapters = append(chapters, importChapterPlan{Title: "Capítulo 1", StartBlockIndex: 0, EndBlockIndex: len(p.Blocks) - 1})
 		} else if chapters[0].StartBlockIndex > 0 {
-			chapters = append([]importChapterPlan{{Title: "Prólogo", StartBlockIndex: 0, EndBlockIndex: chapters[0].StartBlockIndex - 1}}, chapters...)
+			frontEnd := chapters[0].StartBlockIndex - 1
+			splitIdx := -1
+			for i := 1; i <= frontEnd; i++ {
+				if p.Blocks[i].PageBreakBefore {
+					splitIdx = i
+					break
+				}
+			}
+			if splitIdx > 0 {
+				chapters = append([]importChapterPlan{
+					{Title: "Folha de Rosto", StartBlockIndex: 0, EndBlockIndex: splitIdx - 1},
+					{Title: "Ficha Catalográfica", StartBlockIndex: splitIdx, EndBlockIndex: frontEnd},
+				}, chapters...)
+			} else {
+				chapters = append([]importChapterPlan{{Title: "Folha de Rosto", StartBlockIndex: 0, EndBlockIndex: frontEnd}}, chapters...)
+			}
 		}
 
 		bJSON, _ := json.Marshal(p.Blocks)
@@ -145,7 +187,7 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 			Chapters        []importChapterPlan `json:"chapters"`
 			ExpectedVersion int                 `json:"expectedVersion"`
 		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(draftID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 262144)).Decode(&p) != nil || len(p.Chapters) == 0 {
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(draftID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&p) != nil || len(p.Chapters) == 0 {
 			writeProblem(w, 400, problem{Title: "Invalid chapter plan", Status: 400, Code: "INVALID_CHAPTER_PLAN", CorrelationID: correlationID(r)})
 			return
 		}
@@ -205,10 +247,12 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 		subject, workspaceID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id"))
 		draftID := strings.TrimSpace(r.PathValue("id"))
 		var p struct {
-			Title          string `json:"title"`
-			IdempotencyKey string `json:"idempotencyKey"`
+			Title          string   `json:"title"`
+			Genre          string   `json:"genre"`
+			Authors        []string `json:"authors"`
+			IdempotencyKey string   `json:"idempotencyKey"`
 		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(draftID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&p) != nil {
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(draftID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&p) != nil {
 			writeProblem(w, 400, problem{Title: "Invalid commit request", Status: 400, Code: "IMPORT_COMMIT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -256,8 +300,18 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 		_ = json.Unmarshal(bRaw, &blocks)
 		_ = json.Unmarshal(cRaw, &chapters)
 
+		genre := strings.TrimSpace(p.Genre)
+		if genre == "" {
+			genre = "Ficção"
+		}
+		authors, authorsOK := normalizeAuthors(p.Authors)
+		if !authorsOK {
+			authors = []string{}
+		}
+		authorsJSON, _ := json.Marshal(authors)
+
 		workID := newUUID()
-		if _, err = tx.ExecContext(r.Context(), "INSERT INTO platform.works (id, workspace_id, universe_id, title, synopsis, genre, language) VALUES ($1,$2,NULL,$3,'','Ficção','pt-BR')", workID, workspaceID, finalTitle); err != nil {
+		if _, err = tx.ExecContext(r.Context(), "INSERT INTO platform.works (id, workspace_id, universe_id, title, synopsis, genre, authors, language) VALUES ($1,$2,NULL,$3,'',$4,$5::jsonb,'pt-BR')", workID, workspaceID, finalTitle, genre, string(authorsJSON)); err != nil {
 			writeProblem(w, 500, problem{Title: "Work creation failed", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
 			return
 		}
@@ -274,25 +328,98 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 
 		chapterIDs := make([]string, 0, len(chapters))
 		for idx, ch := range chapters {
+			var textParts []string
+			paragraphs := make([]any, 0)
+			for bi := ch.StartBlockIndex; bi <= ch.EndBlockIndex && bi < len(blocks); bi++ {
+				blk := blocks[bi]
+				txt := strings.TrimSpace(blk.Text)
+				if txt == "" {
+					continue
+				}
+				if bi == ch.StartBlockIndex && txt == strings.TrimSpace(ch.Title) && ch.EndBlockIndex > ch.StartBlockIndex {
+					continue
+				}
+				if blk.PageBreakBefore && len(paragraphs) > 0 {
+					paragraphs = append(paragraphs, map[string]any{
+						"type":  "editorialBreak",
+						"attrs": map[string]any{"breakType": "page"},
+					})
+				}
+				textParts = append(textParts, txt)
+				inlineContent := make([]any, 0, len(blk.Runs))
+				if len(blk.Runs) > 0 {
+					for _, run := range blk.Runs {
+						if run.Text == "" {
+							continue
+						}
+						node := map[string]any{"type": "text", "text": run.Text}
+						marks := make([]any, 0, 3)
+						if run.Bold {
+							marks = append(marks, map[string]any{"type": "bold"})
+						}
+						if run.Italic {
+							marks = append(marks, map[string]any{"type": "italic"})
+						}
+						if run.Underline {
+							marks = append(marks, map[string]any{"type": "underline"})
+						}
+						if len(marks) > 0 {
+							node["marks"] = marks
+						}
+						inlineContent = append(inlineContent, node)
+					}
+				}
+				if len(inlineContent) == 0 {
+					inlineContent = append(inlineContent, map[string]any{"type": "text", "text": txt})
+				}
+				nodeType := "paragraph"
+				attrs := map[string]any{}
+				if isImportHeading2Style(blk.Style) {
+					nodeType = "heading"
+					attrs["level"] = 2
+				} else if isImportHeading1Style(blk.Style) || isImportTitleStyle(blk.Style) {
+					nodeType = "heading"
+					attrs["level"] = 1
+				}
+				if blk.Align != "" {
+					attrs["textAlign"] = blk.Align
+				}
+				node := map[string]any{
+					"type":    nodeType,
+					"content": inlineContent,
+				}
+				if len(attrs) > 0 {
+					node["attrs"] = attrs
+				}
+				paragraphs = append(paragraphs, node)
+			}
+			if len(paragraphs) == 0 {
+				paragraphs = append(paragraphs, map[string]any{"type": "paragraph"})
+			}
+			plainText := strings.Join(textParts, "\n\n")
+			wc := len(strings.Fields(plainText))
+			contentJSON, _ := json.Marshal(map[string]any{"type": "doc", "content": paragraphs})
+
 			chID := newUUID()
-			if _, err = tx.ExecContext(r.Context(), "INSERT INTO platform.manuscript_sections (id, manuscript_id, workspace_id, work_id, parent_id, section_type, title, position) VALUES ($1,$2,$3,$4,$5,'CHAPTER',$6,$7)", chID, msID, workspaceID, workID, partID, ch.Title, idx); err != nil {
+			if _, err = tx.ExecContext(
+				r.Context(),
+				"INSERT INTO platform.manuscript_sections (id, manuscript_id, workspace_id, work_id, parent_id, section_type, title, position, content_json, plain_text, current_revision_number, word_count) VALUES ($1,$2,$3,$4,$5,'CHAPTER',$6,$7,$8::jsonb,$9,1,$10)",
+				chID, msID, workspaceID, workID, partID, ch.Title, idx, string(contentJSON), plainText, wc,
+			); err != nil {
 				writeProblem(w, 500, problem{Title: "Chapter creation failed", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
 				return
 			}
 			chapterIDs = append(chapterIDs, chID)
 
-			var textParts []string
-			for bi := ch.StartBlockIndex; bi <= ch.EndBlockIndex && bi < len(blocks); bi++ {
-				textParts = append(textParts, blocks[bi].Text)
-			}
-			plainText := strings.Join(textParts, "\n\n")
-			wc := len(strings.Fields(plainText))
 			scID := newUUID()
-			if _, err = tx.ExecContext(r.Context(), "INSERT INTO platform.manuscript_sections (id, manuscript_id, workspace_id, work_id, parent_id, section_type, title, position, current_revision_number, word_count) VALUES ($1,$2,$3,$4,$5,'SCENE','Cena 1',0,1,$6)", scID, msID, workspaceID, workID, chID, wc); err != nil {
+			if _, err = tx.ExecContext(
+				r.Context(),
+				"INSERT INTO platform.manuscript_sections (id, manuscript_id, workspace_id, work_id, parent_id, section_type, title, position, content_json, plain_text, current_revision_number, word_count) VALUES ($1,$2,$3,$4,$5,'SCENE','Cena 1',0,$6::jsonb,$7,1,$8)",
+				scID, msID, workspaceID, workID, chID, string(contentJSON), plainText, wc,
+			); err != nil {
 				writeProblem(w, 500, problem{Title: "Scene creation failed", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
 				return
 			}
-			contentJSON, _ := json.Marshal(map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": plainText}}}}})
 			sum := sha256.Sum256([]byte(plainText))
 			if _, err = tx.ExecContext(
 				r.Context(),

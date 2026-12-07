@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dev-gonzo/saas-bear-lore/core-api/internal/auth"
@@ -22,7 +23,8 @@ type tiptapNode struct {
 }
 
 type tiptapMark struct {
-	Type string `json:"type"`
+	Type  string         `json:"type"`
+	Attrs map[string]any `json:"attrs,omitempty"`
 }
 
 func registerManuscriptRevisionRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVerifier) {
@@ -58,29 +60,54 @@ func registerManuscriptRevisionRoutes(mux *http.ServeMux, db *sql.DB, services *
 		w.WriteHeader(204)
 	})
 
-	// UC-084 / UC-085 / UC-086: Editar texto de cena, derivar texto puro e registrar revisão imutável
-	mux.HandleFunc("PUT /internal/scenes/{id}/content", func(w http.ResponseWriter, r *http.Request) {
+	// UC-084: Consultar conteúdo atual de capítulo ou cena
+	getSectionContent := func(w http.ResponseWriter, r *http.Request) {
 		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
-			writeProblem(w, 401, problem{Title: "Unauthorized", Status: 401, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
+			http.Error(w, "unauthorized", 401)
 			return
 		}
 		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
-		var p struct {
-			Content         json.RawMessage `json:"content"`
-			ExpectedVersion int             `json:"expectedVersion"`
-		}
-		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&p) != nil || p.ExpectedVersion < 1 {
-			writeProblem(w, 400, problem{Title: "Invalid scene content", Status: 400, Code: "SCENE_CONTENT_REJECTED", CorrelationID: correlationID(r)})
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) {
+			writeProblem(w, 400, problem{Title: "Invalid section", Status: 400, Code: "SCENE_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
+		var manuscriptID, title string
+		var version int
+		var rawContent []byte
+		err := db.QueryRowContext(
+			r.Context(),
+			"SELECT manuscript_id::text,title,version,content_json FROM platform.manuscript_sections WHERE id=$1 AND workspace_id=$2 AND section_type IN ('CHAPTER', 'SCENE') AND archived_at IS NULL",
+			id, workspaceID,
+		).Scan(&manuscriptID, &title, &version, &rawContent)
+		if err != nil {
+			writeProblem(w, 404, problem{Title: "Section not found", Status: 404, Code: "SCENE_NOT_FOUND", CorrelationID: correlationID(r)})
+			return
+		}
+		if _, ok := authorizeManuscriptAccess(r, db, manuscriptID, workspaceID, subject, false); !ok {
+			writeProblem(w, 403, problem{Title: "Section forbidden", Status: 403, Code: "SCENE_FORBIDDEN", CorrelationID: correlationID(r)})
+			return
+		}
+		writeJSON(w, 200, map[string]any{
+			"sectionId":    id,
+			"manuscriptId": manuscriptID,
+			"title":        title,
+			"version":      version,
+			"content":      json.RawMessage(rawContent),
+		})
+	}
+	mux.HandleFunc("GET /internal/scenes/{id}/content", getSectionContent)
+	mux.HandleFunc("GET /internal/sections/{id}/content", getSectionContent)
+
+	// UC-084 / UC-085 / UC-086: Editar texto de capítulo ou cena, derivar texto puro e registrar revisão imutável
+	persistSectionContent := func(w http.ResponseWriter, r *http.Request, subject, workspaceID, id string, expectedVersion int, rawContent json.RawMessage) {
 		var doc tiptapNode
-		if json.Unmarshal(p.Content, &doc) != nil || doc.Type != "doc" {
+		if json.Unmarshal(rawContent, &doc) != nil || doc.Type != "doc" {
 			writeProblem(w, 400, problem{Title: "Invalid Tiptap document", Status: 400, Code: "SCENE_CONTENT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
 		var manuscriptID string
-		if db.QueryRowContext(r.Context(), "SELECT manuscript_id::text FROM platform.manuscript_sections WHERE id=$1 AND workspace_id=$2 AND section_type='SCENE' AND archived_at IS NULL", id, workspaceID).Scan(&manuscriptID) != nil {
-			writeProblem(w, 404, problem{Title: "Scene not found", Status: 404, Code: "SCENE_NOT_FOUND", CorrelationID: correlationID(r)})
+		if db.QueryRowContext(r.Context(), "SELECT manuscript_id::text FROM platform.manuscript_sections WHERE id=$1 AND workspace_id=$2 AND section_type IN ('CHAPTER', 'SCENE') AND archived_at IS NULL", id, workspaceID).Scan(&manuscriptID) != nil {
+			writeProblem(w, 404, problem{Title: "Section not found", Status: 404, Code: "SCENE_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
 		}
 		if _, ok := authorizeManuscriptAccess(r, db, manuscriptID, workspaceID, subject, true); !ok {
@@ -123,7 +150,7 @@ func registerManuscriptRevisionRoutes(mux *http.ServeMux, db *sql.DB, services *
 		err = tx.QueryRowContext(
 			r.Context(),
 			"UPDATE platform.manuscript_sections SET content_json=$1,plain_text=$2,word_count=$3,current_revision_number=$4,version=version+1,updated_at=now() WHERE id=$5 AND workspace_id=$6 AND archived_at IS NULL AND version=$7 RETURNING version",
-			canonicalJSON, plainText, wordCount, newRevNum, id, workspaceID, p.ExpectedVersion,
+			canonicalJSON, plainText, wordCount, newRevNum, id, workspaceID, expectedVersion,
 		).Scan(&newVersion)
 		if err == sql.ErrNoRows {
 			writeProblem(w, 409, problem{Title: "Scene changed", Status: 409, Code: "SCENE_VERSION_CONFLICT", CorrelationID: correlationID(r)})
@@ -159,6 +186,110 @@ func registerManuscriptRevisionRoutes(mux *http.ServeMux, db *sql.DB, services *
 			"wordCount":       wordCount,
 			"content":         json.RawMessage(canonicalJSON),
 		})
+	}
+
+	putSectionContent := func(w http.ResponseWriter, r *http.Request) {
+		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+			writeProblem(w, 401, problem{Title: "Unauthorized", Status: 401, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
+			return
+		}
+		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+		var p struct {
+			Content         json.RawMessage `json:"content"`
+			ExpectedVersion int             `json:"expectedVersion"`
+		}
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024*1024)).Decode(&p) != nil || p.ExpectedVersion < 1 {
+			writeProblem(w, 400, problem{Title: "Invalid section content", Status: 400, Code: "SCENE_CONTENT_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		persistSectionContent(w, r, subject, workspaceID, id, p.ExpectedVersion, p.Content)
+	}
+	mux.HandleFunc("PUT /internal/scenes/{id}/content", putSectionContent)
+	mux.HandleFunc("PUT /internal/sections/{id}/content", putSectionContent)
+
+	type chunkSession struct {
+		Total     int
+		Chunks    map[int]string
+		UpdatedAt time.Time
+	}
+	var chunkMu sync.Mutex
+	chunkSessions := make(map[string]*chunkSession)
+
+	mux.HandleFunc("POST /internal/sections/{id}/content/chunk", func(w http.ResponseWriter, r *http.Request) {
+		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+			writeProblem(w, 401, problem{Title: "Unauthorized", Status: 401, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
+			return
+		}
+		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+		var p struct {
+			UploadID    string `json:"uploadId"`
+			ChunkIndex  int    `json:"chunkIndex"`
+			TotalChunks int    `json:"totalChunks"`
+			Data        string `json:"data"`
+		}
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) ||
+			json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&p) != nil ||
+			strings.TrimSpace(p.UploadID) == "" || p.TotalChunks < 1 || p.ChunkIndex < 0 || p.ChunkIndex >= p.TotalChunks {
+			writeProblem(w, 400, problem{Title: "Invalid chunk", Status: 400, Code: "SCENE_CHUNK_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		key := workspaceID + ":" + id + ":" + p.UploadID
+		now := time.Now()
+		chunkMu.Lock()
+		for k, v := range chunkSessions {
+			if now.Sub(v.UpdatedAt) > 10*time.Minute {
+				delete(chunkSessions, k)
+			}
+		}
+		sess, ok := chunkSessions[key]
+		if !ok {
+			sess = &chunkSession{Total: p.TotalChunks, Chunks: make(map[int]string, p.TotalChunks)}
+			chunkSessions[key] = sess
+		}
+		sess.Chunks[p.ChunkIndex] = p.Data
+		sess.UpdatedAt = now
+		received := len(sess.Chunks)
+		chunkMu.Unlock()
+		writeJSON(w, 200, map[string]any{"uploadId": p.UploadID, "received": received, "totalChunks": p.TotalChunks})
+	})
+
+	mux.HandleFunc("POST /internal/sections/{id}/content/commit", func(w http.ResponseWriter, r *http.Request) {
+		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+			writeProblem(w, 401, problem{Title: "Unauthorized", Status: 401, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
+			return
+		}
+		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+		var p struct {
+			UploadID        string `json:"uploadId"`
+			ExpectedVersion int    `json:"expectedVersion"`
+		}
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) ||
+			json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&p) != nil ||
+			strings.TrimSpace(p.UploadID) == "" || p.ExpectedVersion < 1 {
+			writeProblem(w, 400, problem{Title: "Invalid chunk commit", Status: 400, Code: "SCENE_CHUNK_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		key := workspaceID + ":" + id + ":" + p.UploadID
+		chunkMu.Lock()
+		sess, ok := chunkSessions[key]
+		if ok {
+			delete(chunkSessions, key)
+		}
+		chunkMu.Unlock()
+		if !ok || len(sess.Chunks) != sess.Total {
+			writeProblem(w, 400, problem{Title: "Missing content chunks", Status: 400, Code: "SCENE_CHUNK_INCOMPLETE", CorrelationID: correlationID(r)})
+			return
+		}
+		var assembled strings.Builder
+		for i := 0; i < sess.Total; i++ {
+			part, exists := sess.Chunks[i]
+			if !exists {
+				writeProblem(w, 400, problem{Title: "Missing content chunk", Status: 400, Code: "SCENE_CHUNK_INCOMPLETE", CorrelationID: correlationID(r)})
+				return
+			}
+			assembled.WriteString(part)
+		}
+		persistSectionContent(w, r, subject, workspaceID, id, p.ExpectedVersion, json.RawMessage(assembled.String()))
 	})
 
 	// UC-089: Consultar histórico de revisões

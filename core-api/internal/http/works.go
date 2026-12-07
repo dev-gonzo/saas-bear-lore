@@ -14,16 +14,44 @@ import (
 )
 
 type workResponse struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspaceId"`
-	UniverseID  *string `json:"universeId"`
-	Title       string  `json:"title"`
-	Synopsis    string  `json:"synopsis"`
-	Genre       string  `json:"genre"`
-	Language    string  `json:"language"`
-	Restricted  bool    `json:"restricted"`
-	Version     int     `json:"version"`
-	ArchivedAt  string  `json:"archivedAt,omitempty"`
+	ID          string   `json:"id"`
+	WorkspaceID string   `json:"workspaceId"`
+	UniverseID  *string  `json:"universeId"`
+	Title       string   `json:"title"`
+	Synopsis    string   `json:"synopsis"`
+	Genre       string   `json:"genre"`
+	Authors     []string `json:"authors"`
+	Language    string   `json:"language"`
+	Restricted   bool     `json:"restricted"`
+	Version      int      `json:"version"`
+	ArchivedAt   string   `json:"archivedAt,omitempty"`
+	ChapterCount int      `json:"chapterCount"`
+}
+
+func normalizeAuthors(raw []string) ([]string, bool) {
+	if len(raw) > 20 {
+		return nil, false
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" || len([]rune(trimmed)) > 120 {
+			return nil, false
+		}
+		out = append(out, trimmed)
+	}
+	return out, true
+}
+
+func decodeAuthors(raw []byte) []string {
+	var authors []string
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &authors)
+	}
+	if authors == nil {
+		return []string{}
+	}
+	return authors
 }
 
 func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVerifier) {
@@ -34,21 +62,23 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 		}
 		subject, workspaceID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id"))
 		var p struct {
-			Title      string  `json:"title"`
-			UniverseID *string `json:"universeId"`
-			Synopsis   string  `json:"synopsis"`
-			Genre      string  `json:"genre"`
-			Language   string  `json:"language"`
+			Title      string   `json:"title"`
+			UniverseID *string  `json:"universeId"`
+			Synopsis   string   `json:"synopsis"`
+			Genre      string   `json:"genre"`
+			Authors    []string `json:"authors"`
+			Language   string   `json:"language"`
 		}
 		if subject == "" || !uuidPattern.MatchString(workspaceID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&p) != nil {
 			writeProblem(w, 400, problem{Title: "Invalid work", Status: 400, Code: "WORK_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
 		p.Title, p.Synopsis, p.Genre, p.Language = strings.TrimSpace(p.Title), strings.TrimSpace(p.Synopsis), strings.TrimSpace(p.Genre), strings.TrimSpace(p.Language)
+		authors, authorsOK := normalizeAuthors(p.Authors)
 		if p.Language == "" {
 			p.Language = "pt-BR"
 		}
-		if p.Title == "" || len([]rune(p.Title)) > 200 || len([]rune(p.Synopsis)) > 8000 || len([]rune(p.Genre)) > 120 || len([]rune(p.Language)) < 2 || len([]rune(p.Language)) > 20 {
+		if !authorsOK || p.Title == "" || len([]rune(p.Title)) > 200 || len([]rune(p.Synopsis)) > 8000 || len([]rune(p.Genre)) > 120 || len([]rune(p.Language)) < 2 || len([]rune(p.Language)) > 20 {
 			writeProblem(w, 400, problem{Title: "Invalid work", Status: 400, Code: "WORK_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -72,17 +102,20 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 			universeArg = uid
 		}
 		id := newUUID()
+		authorsJSON, _ := json.Marshal(authors)
 		var out workResponse
 		var uID sql.NullString
+		var rawAuthors []byte
 		err := db.QueryRowContext(
 			r.Context(),
-			"INSERT INTO platform.works (id, workspace_id, universe_id, title, synopsis, genre, language) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id::text,workspace_id::text,universe_id::text,title,synopsis,genre,language,restricted,version",
-			id, workspaceID, universeArg, p.Title, p.Synopsis, p.Genre, p.Language,
-		).Scan(&out.ID, &out.WorkspaceID, &uID, &out.Title, &out.Synopsis, &out.Genre, &out.Language, &out.Restricted, &out.Version)
+			"INSERT INTO platform.works (id, workspace_id, universe_id, title, synopsis, genre, authors, language) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8) RETURNING id::text,workspace_id::text,universe_id::text,title,synopsis,genre,authors,language,restricted,version",
+			id, workspaceID, universeArg, p.Title, p.Synopsis, p.Genre, string(authorsJSON), p.Language,
+		).Scan(&out.ID, &out.WorkspaceID, &uID, &out.Title, &out.Synopsis, &out.Genre, &rawAuthors, &out.Language, &out.Restricted, &out.Version)
 		if err != nil {
 			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_CREATE_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
+		out.Authors = decodeAuthors(rawAuthors)
 		if uID.Valid {
 			out.UniverseID = &uID.String
 		}
@@ -119,7 +152,7 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 			return
 		}
 		args := []any{workspaceID, role == rbac.RoleOwner, subject}
-		query := "SELECT w.id::text,w.workspace_id::text,w.universe_id::text,w.title,w.synopsis,w.genre,w.language,w.restricted,w.version,w.archived_at FROM platform.works w WHERE w.workspace_id=$1 AND (w.restricted=false OR $2=true OR EXISTS (SELECT 1 FROM platform.work_permissions p WHERE p.work_id=w.id AND p.subject=$3))"
+		query := "SELECT w.id::text,w.workspace_id::text,w.universe_id::text,w.title,w.synopsis,w.genre,w.authors,w.language,w.restricted,w.version,w.archived_at,(SELECT COUNT(*) FROM platform.manuscript_sections ms JOIN platform.manuscripts m ON m.id=ms.manuscript_id WHERE m.work_id=w.id AND ms.section_type='CHAPTER' AND ms.archived_at IS NULL) FROM platform.works w WHERE w.workspace_id=$1 AND (w.restricted=false OR $2=true OR EXISTS (SELECT 1 FROM platform.work_permissions p WHERE p.work_id=w.id AND p.subject=$3))"
 		if !includeArchived {
 			query += " AND w.archived_at IS NULL"
 		}
@@ -141,11 +174,13 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 		for rows.Next() {
 			var item workResponse
 			var uID sql.NullString
+			var rawAuthors []byte
 			var archivedAt sql.NullTime
-			if rows.Scan(&item.ID, &item.WorkspaceID, &uID, &item.Title, &item.Synopsis, &item.Genre, &item.Language, &item.Restricted, &item.Version, &archivedAt) != nil {
+			if rows.Scan(&item.ID, &item.WorkspaceID, &uID, &item.Title, &item.Synopsis, &item.Genre, &rawAuthors, &item.Language, &item.Restricted, &item.Version, &archivedAt, &item.ChapterCount) != nil {
 				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_LIST_FAILED", CorrelationID: correlationID(r)})
 				return
 			}
+			item.Authors = decodeAuthors(rawAuthors)
 			if uID.Valid {
 				item.UniverseID = &uID.String
 			}
@@ -191,21 +226,23 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 		}
 		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
 		var p struct {
-			Title           string `json:"title"`
-			Synopsis        string `json:"synopsis"`
-			Genre           string `json:"genre"`
-			Language        string `json:"language"`
-			ExpectedVersion int    `json:"expectedVersion"`
+			Title           string   `json:"title"`
+			Synopsis        string   `json:"synopsis"`
+			Genre           string   `json:"genre"`
+			Authors         []string `json:"authors"`
+			Language        string   `json:"language"`
+			ExpectedVersion int      `json:"expectedVersion"`
 		}
 		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&p) != nil {
 			writeProblem(w, 400, problem{Title: "Invalid work", Status: 400, Code: "WORK_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
 		p.Title, p.Synopsis, p.Genre, p.Language = strings.TrimSpace(p.Title), strings.TrimSpace(p.Synopsis), strings.TrimSpace(p.Genre), strings.TrimSpace(p.Language)
+		authors, authorsOK := normalizeAuthors(p.Authors)
 		if p.Language == "" {
 			p.Language = "pt-BR"
 		}
-		if p.Title == "" || len([]rune(p.Title)) > 200 || len([]rune(p.Synopsis)) > 8000 || len([]rune(p.Genre)) > 120 || len([]rune(p.Language)) < 2 || len([]rune(p.Language)) > 20 || p.ExpectedVersion < 1 {
+		if !authorsOK || p.Title == "" || len([]rune(p.Title)) > 200 || len([]rune(p.Synopsis)) > 8000 || len([]rune(p.Genre)) > 120 || len([]rune(p.Language)) < 2 || len([]rune(p.Language)) > 20 || p.ExpectedVersion < 1 {
 			writeProblem(w, 400, problem{Title: "Invalid work", Status: 400, Code: "WORK_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
@@ -227,13 +264,18 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 			writeProblem(w, 409, problem{Title: "Work archived", Status: 409, Code: "WORK_ARCHIVED", CorrelationID: correlationID(r)})
 			return
 		}
+		if p.Authors == nil {
+			authors = current.Authors
+		}
+		authorsJSON, _ := json.Marshal(authors)
 		var out workResponse
 		var uID sql.NullString
+		var rawAuthors []byte
 		err = db.QueryRowContext(
 			r.Context(),
-			"UPDATE platform.works SET title=$1,synopsis=$2,genre=$3,language=$4,version=version+1,updated_at=now() WHERE id=$5 AND workspace_id=$6 AND archived_at IS NULL AND version=$7 RETURNING id::text,workspace_id::text,universe_id::text,title,synopsis,genre,language,restricted,version",
-			p.Title, p.Synopsis, p.Genre, p.Language, id, workspaceID, p.ExpectedVersion,
-		).Scan(&out.ID, &out.WorkspaceID, &uID, &out.Title, &out.Synopsis, &out.Genre, &out.Language, &out.Restricted, &out.Version)
+			"UPDATE platform.works SET title=$1,synopsis=$2,genre=$3,authors=$4::jsonb,language=$5,version=version+1,updated_at=now() WHERE id=$6 AND workspace_id=$7 AND archived_at IS NULL AND version=$8 RETURNING id::text,workspace_id::text,universe_id::text,title,synopsis,genre,authors,language,restricted,version",
+			p.Title, p.Synopsis, p.Genre, string(authorsJSON), p.Language, id, workspaceID, p.ExpectedVersion,
+		).Scan(&out.ID, &out.WorkspaceID, &uID, &out.Title, &out.Synopsis, &out.Genre, &rawAuthors, &out.Language, &out.Restricted, &out.Version)
 		if err == sql.ErrNoRows {
 			writeProblem(w, 409, problem{Title: "Work changed", Status: 409, Code: "WORK_VERSION_CONFLICT", CorrelationID: correlationID(r)})
 			return
@@ -242,6 +284,7 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_UPDATE_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
+		out.Authors = decodeAuthors(rawAuthors)
 		if uID.Valid {
 			out.UniverseID = &uID.String
 		}
@@ -362,6 +405,149 @@ func registerWorkRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVe
 		})
 	}
 
+	mux.HandleFunc("POST /internal/works/{id}/duplicate", func(w http.ResponseWriter, r *http.Request) {
+		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) {
+			writeProblem(w, 400, problem{Title: "Invalid work", Status: 400, Code: "WORK_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		role, ok := workspaceMemberRole(r.Context(), db, workspaceID, subject)
+		if !ok || !rbac.Allows(role, rbac.CapabilityContentWrite) {
+			writeProblem(w, 403, problem{Title: "Work forbidden", Status: 403, Code: "WORK_FORBIDDEN", CorrelationID: correlationID(r)})
+			return
+		}
+		srcWork, allowed, err := loadAuthorizedWork(r.Context(), db, id, workspaceID, subject, role, true)
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		if !allowed {
+			writeProblem(w, 404, problem{Title: "Work not found", Status: 404, Code: "WORK_NOT_FOUND", CorrelationID: correlationID(r)})
+			return
+		}
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		defer tx.Rollback()
+
+		copyTitle := strings.TrimSpace(srcWork.Title) + " (cópia)"
+		if len([]rune(copyTitle)) > 160 {
+			rTitle := []rune(copyTitle)
+			copyTitle = string(rTitle[:160])
+		}
+		newWorkID := newUUID()
+		authorsJSON, _ := json.Marshal(srcWork.Authors)
+		var universeArg any
+		if srcWork.UniverseID != nil && strings.TrimSpace(*srcWork.UniverseID) != "" {
+			universeArg = strings.TrimSpace(*srcWork.UniverseID)
+		}
+		var newWork workResponse
+		var uID sql.NullString
+		var rawAuthors []byte
+		err = tx.QueryRowContext(
+			r.Context(),
+			`INSERT INTO platform.works (id, workspace_id, universe_id, title, synopsis, genre, authors, language, restricted)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+			 RETURNING id::text, workspace_id::text, universe_id::text, title, synopsis, genre, authors, language, restricted, version`,
+			newWorkID, workspaceID, universeArg, copyTitle, srcWork.Synopsis, srcWork.Genre, string(authorsJSON), srcWork.Language, srcWork.Restricted,
+		).Scan(&newWork.ID, &newWork.WorkspaceID, &uID, &newWork.Title, &newWork.Synopsis, &newWork.Genre, &rawAuthors, &newWork.Language, &newWork.Restricted, &newWork.Version)
+		if uID.Valid {
+			newWork.UniverseID = &uID.String
+		}
+		if len(rawAuthors) > 0 {
+			_ = json.Unmarshal(rawAuthors, &newWork.Authors)
+		}
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable: " + err.Error(), Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		var oldMsID string
+		var msContent []byte
+		if tx.QueryRowContext(r.Context(), "SELECT id::text, content_json::text FROM platform.manuscripts WHERE work_id=$1 AND workspace_id=$2", id, workspaceID).Scan(&oldMsID, &msContent) == nil {
+			newMsID := newUUID()
+			if _, err := tx.ExecContext(r.Context(), "INSERT INTO platform.manuscripts (id, workspace_id, work_id, content_json, version) VALUES ($1, $2, $3, $4::jsonb, 1)", newMsID, workspaceID, newWork.ID, string(msContent)); err != nil {
+				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
+			if _, err := tx.ExecContext(
+				r.Context(),
+				`INSERT INTO platform.manuscript_layout_settings (manuscript_id, workspace_id, default_layout, chapter_opening)
+				 SELECT $1, workspace_id, default_layout, chapter_opening FROM platform.manuscript_layout_settings WHERE manuscript_id=$2 AND workspace_id=$3
+				 ON CONFLICT (manuscript_id) DO NOTHING`,
+				newMsID, oldMsID, workspaceID,
+			); err != nil {
+				writeProblem(w, 503, problem{Title: "Layout copy failed: " + err.Error(), Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
+			secRows, err := tx.QueryContext(
+				r.Context(),
+				`SELECT id::text, parent_id::text, section_type, title, position, content_json::text, plain_text, word_count, COALESCE(chapter_opening::text, '')
+				 FROM platform.manuscript_sections
+				 WHERE manuscript_id=$1 AND workspace_id=$2 AND archived_at IS NULL
+				 ORDER BY CASE WHEN parent_id IS NULL THEN 0 ELSE 1 END, position ASC, created_at ASC`,
+				oldMsID, workspaceID,
+			)
+			if err != nil {
+				writeProblem(w, 503, problem{Title: "Sections query failed: " + err.Error(), Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
+			type secRow struct {
+				oldID, parentID, secType, title, plain, content, opening string
+				pos, words                                               int
+			}
+			var list []secRow
+			for secRows.Next() {
+				var s secRow
+				var pID sql.NullString
+				if secRows.Scan(&s.oldID, &pID, &s.secType, &s.title, &s.pos, &s.content, &s.plain, &s.words, &s.opening) == nil {
+					if pID.Valid {
+						s.parentID = pID.String
+					}
+					list = append(list, s)
+				}
+			}
+			secRows.Close()
+			idMap := make(map[string]string, len(list))
+			for _, s := range list {
+				var newParent *string
+				if s.parentID != "" {
+					if mapped, ok := idMap[s.parentID]; ok {
+						newParent = &mapped
+					}
+				}
+				var openingArg any
+				if s.opening != "" {
+					openingArg = s.opening
+				}
+				newSecID := newUUID()
+				if _, err := tx.ExecContext(
+					r.Context(),
+					`INSERT INTO platform.manuscript_sections (id, manuscript_id, workspace_id, work_id, parent_id, section_type, title, position, content_json, plain_text, word_count, chapter_opening, version)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, 1)`,
+					newSecID, newMsID, workspaceID, newWork.ID, newParent, s.secType, s.title, s.pos, s.content, s.plain, s.words, openingArg,
+				); err != nil {
+					writeProblem(w, 503, problem{Title: "Section copy failed: " + err.Error(), Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+					return
+				}
+				idMap[s.oldID] = newSecID
+				if s.secType == "CHAPTER" {
+					newWork.ChapterCount++
+				}
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "WORK_DUPLICATE_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		writeJSON(w, 201, newWork)
+	})
+
 	mux.HandleFunc("PUT /internal/works/{id}/permissions", func(w http.ResponseWriter, r *http.Request) {
 		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
 			writeProblem(w, 401, problem{Title: "Unauthorized", Status: 401, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
@@ -442,18 +628,20 @@ func workspaceMemberRole(ctx context.Context, db *sql.DB, workspaceID, subject s
 func loadAuthorizedWork(ctx context.Context, db *sql.DB, id, workspaceID, subject, role string, writeRequired bool) (workResponse, bool, error) {
 	var out workResponse
 	var uID sql.NullString
+	var rawAuthors []byte
 	var archivedAt sql.NullTime
 	err := db.QueryRowContext(
 		ctx,
-		"SELECT id::text,workspace_id::text,universe_id::text,title,synopsis,genre,language,restricted,version,archived_at FROM platform.works WHERE id=$1 AND workspace_id=$2",
+		"SELECT id::text,workspace_id::text,universe_id::text,title,synopsis,genre,authors,language,restricted,version,archived_at FROM platform.works WHERE id=$1 AND workspace_id=$2",
 		id, workspaceID,
-	).Scan(&out.ID, &out.WorkspaceID, &uID, &out.Title, &out.Synopsis, &out.Genre, &out.Language, &out.Restricted, &out.Version, &archivedAt)
+	).Scan(&out.ID, &out.WorkspaceID, &uID, &out.Title, &out.Synopsis, &out.Genre, &rawAuthors, &out.Language, &out.Restricted, &out.Version, &archivedAt)
 	if err == sql.ErrNoRows {
 		return out, false, nil
 	}
 	if err != nil {
 		return out, false, err
 	}
+	out.Authors = decodeAuthors(rawAuthors)
 	if uID.Valid {
 		out.UniverseID = &uID.String
 	}

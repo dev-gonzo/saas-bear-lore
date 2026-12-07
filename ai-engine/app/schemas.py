@@ -36,3 +36,12 @@ class ArtifactScanJobRequest(BaseModel):
     version: int = Field(ge=1)
     idempotency_key: str = Field(alias="idempotencyKey", min_length=1)
     download_path: str = Field(alias="downloadPath", min_length=1)
+
+
+class ManuscriptReviewJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: str = Field(min_length=1)
+    work_id: str = Field(min_length=1)
+    workspace_id: str = Field(min_length=1)
+    subject: str = Field(min_length=1)
+    language: str = Field(default="pt-BR", min_length=2, max_length=20)

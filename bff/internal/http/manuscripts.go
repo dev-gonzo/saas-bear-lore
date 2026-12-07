@@ -114,6 +114,34 @@ func registerManuscriptRoutes(mux *http.ServeMux, sessions *auth.Manager, core *
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	mux.HandleFunc("GET /api/sections/{id}/content", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/sections/"+r.PathValue("id")+"/content", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+
+	mux.HandleFunc("PUT /api/sections/{id}/content", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPut, "/internal/sections/"+r.PathValue("id")+"/content", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/sections/{id}/content/chunk", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPost, "/internal/sections/"+r.PathValue("id")+"/content/chunk", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/sections/{id}/content/commit", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPost, "/internal/sections/"+r.PathValue("id")+"/content/commit", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+
+	mux.HandleFunc("GET /api/scenes/{id}/content", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/scenes/"+r.PathValue("id")+"/content", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+
 	mux.HandleFunc("PUT /api/scenes/{id}/content", func(w http.ResponseWriter, r *http.Request) {
 		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
 			return core.ProxyManuscriptJSON(r.Context(), http.MethodPut, "/internal/scenes/"+r.PathValue("id")+"/content", subject, workspaceID, payload, http.StatusOK)
@@ -210,6 +238,54 @@ func registerManuscriptRoutes(mux *http.ServeMux, sessions *auth.Manager, core *
 			})
 		})
 	}
+
+	mux.HandleFunc("GET /api/manuscripts/{id}/layout", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/manuscripts/"+r.PathValue("id")+"/layout", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("PUT /api/manuscripts/{id}/layout", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPut, "/internal/manuscripts/"+r.PathValue("id")+"/layout", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("PATCH /api/sections/{id}/opening", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPatch, "/internal/sections/"+r.PathValue("id")+"/opening", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("GET /api/editorial-templates", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/editorial-templates", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/editorial-templates", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPost, "/internal/editorial-templates", subject, workspaceID, payload, http.StatusCreated)
+		})
+	})
+	mux.HandleFunc("PATCH /api/editorial-templates/{templateId}", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPatch, "/internal/editorial-templates/"+r.PathValue("templateId"), subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("DELETE /api/editorial-templates/{templateId}", func(w http.ResponseWriter, r *http.Request) {
+		session, _, err := sessions.Session(r)
+		if err != nil {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		if r.Header.Get("X-CSRF-Token") == "" || r.Header.Get("X-CSRF-Token") != session.CSRF {
+			http.Error(w, "csrf", 403)
+			return
+		}
+		_, status, err := core.ProxyManuscriptJSON(r.Context(), http.MethodDelete, "/internal/editorial-templates/"+r.PathValue("templateId"), session.Subject, session.WorkspaceID, nil, http.StatusNoContent)
+		if err != nil && status != http.StatusNoContent {
+			http.Error(w, "delete failed", status)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func handleManuscriptQuery(
@@ -248,7 +324,7 @@ func handleManuscriptMutation(
 		return
 	}
 	var payload map[string]any
-	if session.WorkspaceID == "" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&payload) != nil {
+	if session.WorkspaceID == "" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024*1024)).Decode(&payload) != nil {
 		http.Error(w, "invalid request", 400)
 		return
 	}

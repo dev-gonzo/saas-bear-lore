@@ -412,6 +412,7 @@ func NewRouter(logger *slog.Logger, cfg config.Config, sessions *auth.Manager) h
 	registerWorkRoutes(mux, sessions, core)
 	registerArtifactRoutes(mux, sessions, core)
 	registerManuscriptRoutes(mux, sessions, core)
+	registerReviewRoutes(mux, sessions, core, ai)
 	registerCatalogRoutes(mux, sessions, core)
 	registerCurationEventRoutes(mux, sessions, core)
 	registerNarrativeResearchRoutes(mux, sessions, core)

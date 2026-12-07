@@ -89,6 +89,63 @@ def artifact_scan(self, artifact_id: str, tenant_id: str, version: int, idempote
     return {"artifactId": artifact_id, "result": scan_result}
 
 
+@celery_app.task(bind=True, name="app.worker.manuscript_review", autoretry_for=(RuntimeError,), retry_backoff=True, retry_jitter=True, retry_kwargs={"max_retries": 1})
+def manuscript_review(self, job_id: str, work_id: str, workspace_id: str, subject: str, language: str = "pt-BR") -> dict[str, object]:
+    """Run LanguageTool review chapter-by-chapter without modifying manuscript content."""
+    token = _worker_token()
+    base = settings.worker_core_callback_url.rstrip("/")
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token,
+        "X-Bear-Lore-Subject": subject,
+        "X-Bear-Lore-Workspace-Id": workspace_id,
+    }
+    chapters_req = Request(f"{base}/internal/review/jobs/{job_id}/chapters", method="GET", headers=headers)
+    with urlopen(chapters_req, timeout=10) as resp:
+        job_data = json.loads(resp.read())
+    if job_data.get("status") == "CANCELLED":
+        return {"jobId": job_id, "status": "CANCELLED"}
+
+    chapters = job_data.get("chapters") or []
+    results = []
+    processed = 0
+
+    def post_progress(status: str, err_msg: str = "") -> None:
+        prog_req = Request(
+            f"{base}/internal/review/jobs/{job_id}/progress",
+            data=json.dumps({"status": status, "processedChapters": processed, "results": results, "errorMessage": err_msg}).encode(),
+            method="POST",
+            headers=headers,
+        )
+        with urlopen(prog_req, timeout=10) as r:
+            _ = r.read()
+
+    post_progress("RUNNING")
+    for ch in chapters:
+        status_req = Request(f"{base}/internal/works/{work_id}/review/jobs/{job_id}", method="GET", headers=headers)
+        with urlopen(status_req, timeout=5) as sr:
+            if json.loads(sr.read()).get("status") == "CANCELLED":
+                return {"jobId": job_id, "status": "CANCELLED"}
+        text = (ch.get("plainText") or "").strip()
+        matches = []
+        if text:
+            check_req = Request(
+                f"{base}/internal/works/{work_id}/review/check",
+                data=json.dumps({"text": text[:100000], "language": language}).encode(),
+                method="POST",
+                headers=headers,
+            )
+            with urlopen(check_req, timeout=12) as cr:
+                check_res = json.loads(cr.read())
+                matches = check_res.get("matches") or []
+        results.append({"chapterId": ch.get("id"), "chapterTitle": ch.get("title"), "matches": matches})
+        processed += 1
+        post_progress("RUNNING")
+
+    post_progress("COMPLETED")
+    return {"jobId": job_id, "status": "COMPLETED", "processedChapters": processed}
+
+
 @celery_app.task(bind=True, name="app.worker.artifact_purge", autoretry_for=(RuntimeError,), retry_backoff=True, retry_jitter=True, retry_kwargs={"max_retries": 2})
 def artifact_purge(self, tenant_id: str, retention_hours: int = 720) -> dict[str, object]:
     """Purge expired trashed artifacts for a specific tenant."""
