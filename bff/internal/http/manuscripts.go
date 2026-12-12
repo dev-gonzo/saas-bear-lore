@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/dev-gonzo/saas-bear-lore/bff/internal/auth"
@@ -330,6 +331,13 @@ func handleManuscriptMutation(
 	}
 	raw, status, err := call(session.Subject, session.WorkspaceID, payload)
 	if err != nil {
+		var coreErr *clients.CoreResponseError
+		if errors.As(err, &coreErr) && json.Valid(coreErr.Body) {
+			w.Header().Set("Content-Type", "application/problem+json; charset=utf-8")
+			w.WriteHeader(coreErr.StatusCode)
+			_, _ = w.Write(coreErr.Body)
+			return
+		}
 		http.Error(w, "manuscript rejected", status)
 		return
 	}

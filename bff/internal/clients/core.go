@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/dev-gonzo/saas-bear-lore/bff/internal/config"
-	"golang.org/x/oauth2/clientcredentials"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type Workspace struct {
@@ -121,14 +121,31 @@ func (c *CoreClient) RenameWorkspace(ctx context.Context, subject, workspaceID, 
 	return result, http.StatusOK, json.NewDecoder(resp.Body).Decode(&result)
 }
 
+type staticToken struct {
+	AccessToken string
+}
+
+type staticTokenSource struct{}
+
+func (s *staticTokenSource) Token(_ context.Context) (staticToken, error) {
+	return staticToken{AccessToken: "desktop-local"}, nil
+}
+
 type CoreClient struct {
 	http              *http.Client
-	token             *clientcredentials.Config
+	longHTTP          *http.Client
+	token             *staticTokenSource
 	baseURL, tenantID string
 }
 
 func NewCoreClient(cfg config.Config) *CoreClient {
-	return &CoreClient{http: NewHTTPClient(cfg.RequestTimeout), token: &clientcredentials.Config{ClientID: cfg.CoreClientID, ClientSecret: cfg.CoreClientSecret, TokenURL: strings.TrimRight(cfg.OIDCIssuerURL, "/") + "/protocol/openid-connect/token"}, baseURL: strings.TrimRight(cfg.CoreAPIURL, "/"), tenantID: cfg.TechnicalTenantID}
+	return &CoreClient{
+		http:     NewHTTPClient(cfg.RequestTimeout),
+		longHTTP: NewHTTPClient(600 * time.Second),
+		token:    &staticTokenSource{},
+		baseURL:  strings.TrimRight(cfg.CoreAPIURL, "/"),
+		tenantID: cfg.TechnicalTenantID,
+	}
 }
 func (c *CoreClient) Context(ctx context.Context, subject string) (map[string]string, error) {
 	token, err := c.token.Token(ctx)

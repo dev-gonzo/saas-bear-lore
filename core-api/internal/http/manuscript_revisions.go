@@ -105,8 +105,11 @@ func registerManuscriptRevisionRoutes(mux *http.ServeMux, db *sql.DB, services *
 			writeProblem(w, 400, problem{Title: "Invalid Tiptap document", Status: 400, Code: "SCENE_CONTENT_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
-		var manuscriptID string
-		if db.QueryRowContext(r.Context(), "SELECT manuscript_id::text FROM platform.manuscript_sections WHERE id=$1 AND workspace_id=$2 AND section_type IN ('CHAPTER', 'SCENE') AND archived_at IS NULL", id, workspaceID).Scan(&manuscriptID) != nil {
+		var manuscriptID, workID, manuscriptName, sectionName string
+		var previousWordCount int
+		if db.QueryRowContext(r.Context(), `SELECT s.manuscript_id::text,s.work_id::text,w.title,s.title,s.word_count
+			FROM platform.manuscript_sections s JOIN platform.works w ON w.id=s.work_id
+			WHERE s.id=$1 AND s.workspace_id=$2 AND s.section_type IN ('CHAPTER', 'SCENE') AND s.archived_at IS NULL`, id, workspaceID).Scan(&manuscriptID, &workID, &manuscriptName, &sectionName, &previousWordCount) != nil {
 			writeProblem(w, 404, problem{Title: "Section not found", Status: 404, Code: "SCENE_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
 		}
@@ -168,6 +171,26 @@ func registerManuscriptRevisionRoutes(mux *http.ServeMux, db *sql.DB, services *
 				newUUID(), workspaceID, manuscriptID, id, newRevNum, canonicalJSON, plainText, contentHash, wordCount, subject,
 			); err != nil {
 				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "REVISION_INSERT_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
+			wordDelta := 0
+			// Revisões existentes fornecem o baseline; uma seção nova e vazia conta
+			// seu primeiro texto como escrita. Conteúdo importado já tem revisão inicial.
+			if currentRev > 0 || previousWordCount == 0 {
+				wordDelta = wordCount - previousWordCount
+			}
+			wordsAdded, wordsRemoved := 0, 0
+			if wordDelta > 0 {
+				wordsAdded = wordDelta
+			} else if wordDelta < 0 {
+				wordsRemoved = -wordDelta
+			}
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO platform.manuscript_activity_log
+				(id,workspace_id,event_type,manuscript_id,manuscript_name,work_id,section_id,section_name,word_count,word_delta,words_added,words_removed,character_count,actor_id)
+				VALUES ($1,$2,'SAVE',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+				newUUID(), workspaceID, manuscriptID, manuscriptName, workID, id, sectionName, wordCount, wordDelta, wordsAdded, wordsRemoved, len([]rune(plainText)), subject,
+			); err != nil {
+				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "ACTIVITY_LOG_FAILED", CorrelationID: correlationID(r)})
 				return
 			}
 		}

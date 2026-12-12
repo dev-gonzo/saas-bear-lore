@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 )
@@ -29,6 +29,13 @@ type WorkPermissionEntry struct {
 	AccessLevel string `json:"accessLevel"`
 }
 
+type CoreResponseError struct {
+	StatusCode int
+	Body       []byte
+}
+
+func (e *CoreResponseError) Error() string { return "core rejected work request" }
+
 type WorkPermissions struct {
 	WorkID     string                `json:"workId"`
 	Restricted bool                  `json:"restricted"`
@@ -36,6 +43,10 @@ type WorkPermissions struct {
 }
 
 func (c *CoreClient) doWorkJSON(ctx context.Context, method, path, subject, workspaceID string, bodyPayload any, expectedStatus int, target any) (int, error) {
+	return c.doWorkJSONWithClient(c.http, ctx, method, path, subject, workspaceID, bodyPayload, expectedStatus, target)
+}
+
+func (c *CoreClient) doWorkJSONWithClient(client *http.Client, ctx context.Context, method, path, subject, workspaceID string, bodyPayload any, expectedStatus int, target any) (int, error) {
 	token, err := c.token.Token(ctx)
 	if err != nil {
 		return 0, err
@@ -57,13 +68,14 @@ func (c *CoreClient) doWorkJSON(ctx context.Context, method, path, subject, work
 	if bodyPayload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != expectedStatus {
-		return resp.StatusCode, fmt.Errorf("core rejected work request")
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return resp.StatusCode, &CoreResponseError{StatusCode: resp.StatusCode, Body: body}
 	}
 	if target != nil {
 		return expectedStatus, json.NewDecoder(resp.Body).Decode(target)

@@ -86,6 +86,20 @@ func (c *CoreClient) ProxyManuscriptJSON(ctx context.Context, method, path, subj
 	return out, status, err
 }
 
+func (c *CoreClient) ProxyLongManuscriptJSON(ctx context.Context, method, path, subject, workspaceID string, payload any, expectedStatus int) (json.RawMessage, int, error) {
+	client := c.longHTTP
+	if client == nil {
+		client = c.http
+	}
+	if expectedStatus == http.StatusNoContent {
+		status, err := c.doWorkJSONWithClient(client, ctx, method, path, subject, workspaceID, payload, expectedStatus, nil)
+		return nil, status, err
+	}
+	var out json.RawMessage
+	status, err := c.doWorkJSONWithClient(client, ctx, method, path, subject, workspaceID, payload, expectedStatus, &out)
+	return out, status, err
+}
+
 type unexpectedStatusError int
 
 func (e unexpectedStatusError) Error() string { return "unexpected core status" }

@@ -229,7 +229,7 @@ UC-227,Cadastrar diretriz autoral,EDITORIAL,MVP,UC-036,implementado/227-cadastra
 UC-228,Cadastrar vocabulário autoral,EDITORIAL,MVP,UC-227,implementado/228-cadastrar-vocabulario-autoral.md,IMPLEMENTADO,
 UC-229,Solicitar revisão de trecho,EDITORIAL,MVP,"UC-086, UC-176, UC-227",implementado/229-solicitar-revisao-de-trecho.md,IMPLEMENTADO,
 UC-230,Revisar gramática,EDITORIAL,MVP,"UC-229, UC-174",implementado/230-revisar-gramatica.md,IMPLEMENTADO,
-UC-231,Revisar estilo,EDITORIAL,MVP,"UC-229, UC-228",implementado/231-revisar-estilo.md,IMPLEMENTADO,
+UC-231,Revisar estilo,EDITORIAL,MVP,"UC-229, UC-228",use-cases/231-revisar-estilo.md,Em andamento,
 UC-232,Analisar ritmo narrativo,EDITORIAL,MVP,UC-229,implementado/232-analisar-ritmo-narrativo.md,IMPLEMENTADO,
 UC-233,Analisar diálogos,EDITORIAL,MVP,UC-229,implementado/233-analisar-dialogos.md,IMPLEMENTADO,
 UC-234,Analisar coerência de personagem,EDITORIAL,MVP,"UC-229, UC-152, UC-153",implementado/234-analisar-coerencia-de-personagem.md,IMPLEMENTADO,

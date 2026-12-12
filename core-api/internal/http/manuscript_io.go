@@ -113,6 +113,53 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 		ManuscriptID string   `json:"manuscriptId"`
 		SnapshotID   string   `json:"snapshotId"`
 		SectionIDs   []string `json:"sectionIds"`
+		ExportScope  string   `json:"exportScope"`
+	}
+	logExport := func(r *http.Request, subject, workspaceID string, p exportRequest, format, extension string, content string, sizeBytes int) error {
+		var workID, manuscriptName string
+		if err := db.QueryRowContext(r.Context(), `SELECT m.work_id::text,w.title FROM platform.manuscripts m JOIN platform.works w ON w.id=m.work_id
+			WHERE m.id=$1 AND m.workspace_id=$2`, p.ManuscriptID, workspaceID).Scan(&workID, &manuscriptName); err != nil {
+			return err
+		}
+		var sectionCount int
+		if p.SnapshotID == "" {
+			if len(p.SectionIDs) == 0 {
+				if err := db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND section_type IN ('CHAPTER','SCENE') AND archived_at IS NULL`, p.ManuscriptID, workspaceID).Scan(&sectionCount); err != nil {
+					return err
+				}
+			} else {
+				placeholders := make([]string, 0, len(p.SectionIDs))
+				args := []any{p.ManuscriptID, workspaceID}
+				for _, sectionID := range p.SectionIDs {
+					args = append(args, sectionID)
+					placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+				}
+				query := `SELECT COUNT(*) FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND id IN (` + strings.Join(placeholders, ",") + `) AND section_type IN ('CHAPTER','SCENE') AND archived_at IS NULL`
+				if err := db.QueryRowContext(r.Context(), query, args...).Scan(&sectionCount); err != nil {
+					return err
+				}
+			}
+		} else {
+			sectionCount = 1
+		}
+		scope := strings.TrimSpace(p.ExportScope)
+		if scope == "" {
+			switch {
+			case p.SnapshotID != "":
+				scope = "snapshot"
+			case len(p.SectionIDs) > 0:
+				scope = "selection"
+			default:
+				scope = "all"
+			}
+		}
+		words := countWords(content)
+		_, err := db.ExecContext(r.Context(), `INSERT INTO platform.manuscript_activity_log
+			(id,workspace_id,event_type,manuscript_id,manuscript_name,work_id,word_count,character_count,export_format,export_extension,export_scope,section_count,file_size_bytes,actor_id)
+			VALUES ($1,$2,'EXPORT',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			newUUID(), workspaceID, p.ManuscriptID, manuscriptName, workID, words, len([]rune(content)), format, extension, scope, sectionCount, sizeBytes, subject,
+		)
+		return err
 	}
 	validSectionIDs := func(ids []string) bool {
 		for _, id := range ids {
@@ -142,6 +189,10 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 		md, err := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
 		if err != nil {
 			writeProblem(w, 404, problem{Title: "Export source unavailable", Status: 404, Code: "EXPORT_NOT_FOUND", CorrelationID: correlationID(r)})
+			return
+		}
+		if err := logExport(r, subject, workspaceID, p, "markdown", "md", md, len([]byte(md))); err != nil {
+			writeProblem(w, 503, problem{Title: "Activity log unavailable", Status: 503, Code: "ACTIVITY_LOG_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
 		writeJSON(w, 200, map[string]any{"format": "markdown", "content": md})
@@ -179,6 +230,11 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 				return
 			}
 		}
+		mdForLog, _ := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
+		if err := logExport(r, subject, workspaceID, p, "docx", "docx", mdForLog, len(docxBytes)); err != nil {
+			writeProblem(w, 503, problem{Title: "Activity log unavailable", Status: 503, Code: "ACTIVITY_LOG_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
 		writeJSON(w, 200, map[string]any{"format": "docx", "contentBase64": base64.StdEncoding.EncodeToString(docxBytes), "sizeBytes": len(docxBytes)})
 	})
 
@@ -210,6 +266,11 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 			}
 			pdfBytes = buildPdfBytes(md)
 		}
+		mdForLog, _ := buildExportMarkdown(r, db, p.ManuscriptID, workspaceID, p.SnapshotID, p.SectionIDs)
+		if err := logExport(r, subject, workspaceID, p, "pdf", "pdf", mdForLog, len(pdfBytes)); err != nil {
+			writeProblem(w, 503, problem{Title: "Activity log unavailable", Status: 503, Code: "ACTIVITY_LOG_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
 		writeJSON(w, 200, map[string]any{"format": "pdf", "contentBase64": base64.StdEncoding.EncodeToString(pdfBytes), "sizeBytes": len(pdfBytes)})
 	})
 
@@ -237,6 +298,10 @@ func registerManuscriptIORoutes(mux *http.ServeMux, db *sql.DB, services *auth.S
 		epubBytes, err := buildEpubBytes(md)
 		if err != nil {
 			writeProblem(w, 503, problem{Title: "Export failed", Status: 503, Code: "EXPORT_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		if err := logExport(r, subject, workspaceID, p, "epub", "epub", md, len(epubBytes)); err != nil {
+			writeProblem(w, 503, problem{Title: "Activity log unavailable", Status: 503, Code: "ACTIVITY_LOG_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
 		writeJSON(w, 200, map[string]any{"format": "epub", "contentBase64": base64.StdEncoding.EncodeToString(epubBytes), "sizeBytes": len(epubBytes)})

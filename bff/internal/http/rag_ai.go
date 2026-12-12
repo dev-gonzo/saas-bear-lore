@@ -196,4 +196,57 @@ func registerRAGAIRoutes(mux *http.ServeMux, sessions *auth.Manager, core *clien
 			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/ai/conversations/"+r.PathValue("id"), subject, workspaceID, nil, http.StatusOK)
 		})
 	})
+
+	// Contextualização sob demanda por capítulo, obra inteira, grafo e chat sobre o manuscrito
+	mux.HandleFunc("POST /api/works/{workId}/contextualize-jobs", func(w http.ResponseWriter, r *http.Request) {
+		handleOptionalBodyMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			if payload == nil {
+				payload = map[string]any{}
+			}
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("workId")+"/contextualize-jobs", subject, workspaceID, payload, http.StatusAccepted)
+		})
+	})
+	mux.HandleFunc("GET /api/works/{workId}/contextualize-jobs/{jobId}", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/works/"+r.PathValue("workId")+"/contextualize-jobs/"+r.PathValue("jobId"), subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/works/{workId}/contextualize-jobs/{jobId}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		handleOptionalBodyMutation(w, r, sessions, func(subject, workspaceID string, _ map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("workId")+"/contextualize-jobs/"+r.PathValue("jobId")+"/cancel", subject, workspaceID, map[string]any{}, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/works/{workId}/contextualize-all", func(w http.ResponseWriter, r *http.Request) {
+		handleOptionalBodyMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			if payload == nil {
+				payload = map[string]any{}
+			}
+			return core.ProxyLongManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("workId")+"/contextualize-all", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/works/{workId}/sections/{sectionId}/contextualize", func(w http.ResponseWriter, r *http.Request) {
+		handleOptionalBodyMutation(w, r, sessions, func(subject, workspaceID string, _ map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyLongManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("workId")+"/sections/"+r.PathValue("sectionId")+"/contextualize", subject, workspaceID, map[string]any{}, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("GET /api/works/{workId}/sections/{sectionId}/contextualization", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/works/"+r.PathValue("workId")+"/sections/"+r.PathValue("sectionId")+"/contextualization", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("GET /api/works/{workId}/contextualization/graph", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/works/"+r.PathValue("workId")+"/contextualization/graph", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("GET /api/works/{workId}/contextualization/content", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptQuery(w, r, sessions, func(subject, workspaceID string) (json.RawMessage, int, error) {
+			return core.ProxyManuscriptJSON(r.Context(), http.MethodGet, "/internal/works/"+r.PathValue("workId")+"/contextualization/content", subject, workspaceID, nil, http.StatusOK)
+		})
+	})
+	mux.HandleFunc("POST /api/works/{workId}/chat", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyLongManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("workId")+"/chat", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
 }

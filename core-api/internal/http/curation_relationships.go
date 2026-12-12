@@ -681,14 +681,26 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 			return
 		}
 		var count int
-		if db.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.entities WHERE workspace_id = $1 AND id IN ($2,$3) AND archived_at IS NULL", workspaceID, p.SourceEntityID, p.TargetEntityID).Scan(&count) != nil || count != 2 {
+		if db.QueryRowContext(r.Context(), `SELECT count(*) FROM platform.entities s
+			JOIN platform.entities t ON t.workspace_id=s.workspace_id AND t.catalog_id=s.catalog_id AND t.scope_type=s.scope_type AND t.scope_id=s.scope_id
+			WHERE s.workspace_id=$1 AND s.id=$2 AND t.id=$3 AND s.archived_at IS NULL AND t.archived_at IS NULL`,
+			workspaceID, p.SourceEntityID, p.TargetEntityID).Scan(&count) != nil || count != 1 {
 			writeProblem(w, 404, problem{Title: "Source or target entity not found", Status: 404, Code: "ENTITY_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
 		}
-		var aliasCount, mentionCount, relCount int
+		var aliasCount, mentionCount, relCount, chunkRefCount, eventParticipantCount int
 		_ = db.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.entity_aliases WHERE workspace_id = $1 AND entity_id = $2", workspaceID, p.SourceEntityID).Scan(&aliasCount)
 		_ = db.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.entity_mentions WHERE workspace_id = $1 AND entity_id = $2", workspaceID, p.SourceEntityID).Scan(&mentionCount)
+		_ = db.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.chapter_chunk_entity_refs WHERE workspace_id = $1 AND entity_id = $2", workspaceID, p.SourceEntityID).Scan(&chunkRefCount)
+		_ = db.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.narrative_event_participants WHERE workspace_id = $1 AND entity_id = $2", workspaceID, p.SourceEntityID).Scan(&eventParticipantCount)
 		_ = db.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.relationships WHERE workspace_id = $1 AND revoked_at IS NULL AND (from_entity_id = $2 OR to_entity_id = $2)", workspaceID, p.SourceEntityID).Scan(&relCount)
+		var sourceName, targetName string
+		if db.QueryRowContext(r.Context(), "SELECT s.name,t.name FROM platform.entities s JOIN platform.entities t ON t.workspace_id=s.workspace_id WHERE s.workspace_id=$1 AND s.id=$2 AND t.id=$3", workspaceID, p.SourceEntityID, p.TargetEntityID).Scan(&sourceName, &targetName) == nil && !strings.EqualFold(sourceName, targetName) {
+			var existingAlias bool
+			if db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM platform.entity_aliases WHERE workspace_id=$1 AND entity_id=$2 AND lower(alias_text)=lower($3))", workspaceID, p.TargetEntityID, sourceName).Scan(&existingAlias) == nil && !existingAlias {
+				aliasCount++
+			}
+		}
 
 		rows, err := db.QueryContext(r.Context(), `
 			SELECT s.field_key, s.value_json, t.value_json
@@ -710,12 +722,14 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 			}
 		}
 		writeJSON(w, 200, map[string]any{
-			"sourceEntityId":    p.SourceEntityID,
-			"targetEntityId":    p.TargetEntityID,
-			"aliasCount":        aliasCount,
-			"mentionCount":      mentionCount,
-			"relationshipCount": relCount,
-			"conflicts":         conflicts,
+			"sourceEntityId":        p.SourceEntityID,
+			"targetEntityId":        p.TargetEntityID,
+			"aliasCount":            aliasCount,
+			"mentionCount":          mentionCount,
+			"chunkReferenceCount":   chunkRefCount,
+			"eventParticipantCount": eventParticipantCount,
+			"relationshipCount":     relCount,
+			"conflicts":             conflicts,
 		})
 	})
 
@@ -751,9 +765,30 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 		defer tx.Rollback()
 
 		var count int
-		if tx.QueryRowContext(r.Context(), "SELECT count(*) FROM platform.entities WHERE workspace_id = $1 AND id IN ($2,$3) AND archived_at IS NULL", workspaceID, p.SourceEntityID, p.TargetEntityID).Scan(&count) != nil || count != 2 {
+		if tx.QueryRowContext(r.Context(), `SELECT count(*) FROM platform.entities s
+			JOIN platform.entities t ON t.workspace_id=s.workspace_id AND t.catalog_id=s.catalog_id AND t.scope_type=s.scope_type AND t.scope_id=s.scope_id
+			WHERE s.workspace_id=$1 AND s.id=$2 AND t.id=$3 AND s.archived_at IS NULL AND t.archived_at IS NULL`,
+			workspaceID, p.SourceEntityID, p.TargetEntityID).Scan(&count) != nil || count != 1 {
 			writeProblem(w, 404, problem{Title: "Source or target entity not found", Status: 404, Code: "ENTITY_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
+		}
+		var sourceName, targetName string
+		if tx.QueryRowContext(r.Context(), `SELECT s.name,t.name FROM platform.entities s JOIN platform.entities t ON t.workspace_id=s.workspace_id WHERE s.workspace_id=$1 AND s.id=$2 AND t.id=$3`, workspaceID, p.SourceEntityID, p.TargetEntityID).Scan(&sourceName, &targetName) != nil {
+			writeProblem(w, 404, problem{Title: "Source or target entity not found", Status: 404, Code: "ENTITY_NOT_FOUND", CorrelationID: correlationID(r)})
+			return
+		}
+		createdAliasIDs := make([]string, 0, 1)
+		if !strings.EqualFold(strings.TrimSpace(sourceName), strings.TrimSpace(targetName)) {
+			var aliasExists bool
+			if tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM platform.entity_aliases WHERE workspace_id=$1 AND entity_id=$2 AND lower(alias_text)=lower($3))", workspaceID, p.TargetEntityID, sourceName).Scan(&aliasExists) == nil && !aliasExists {
+				aliasID := newUUID()
+				if _, err := tx.ExecContext(r.Context(), `INSERT INTO platform.entity_aliases (id,workspace_id,entity_id,alias_text,context_note,created_by)
+					VALUES ($1,$2,$3,$4,'Nome canônico incorporado por unificação autoral.',$5)`, aliasID, workspaceID, p.TargetEntityID, sourceName, subject); err != nil {
+					writeProblem(w, 500, problem{Title: "Alias could not be preserved", Status: 500, Code: "MERGE_FAILED", CorrelationID: correlationID(r)})
+					return
+				}
+				createdAliasIDs = append(createdAliasIDs, aliasID)
+			}
 		}
 
 		movedAliasIDs := make([]string, 0)
@@ -784,8 +819,60 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 		}
 		mRows.Close()
 
-		_, _ = tx.ExecContext(r.Context(), "UPDATE platform.relationships SET from_entity_id = $3 WHERE workspace_id = $1 AND from_entity_id = $2", workspaceID, p.SourceEntityID, p.TargetEntityID)
-		_, _ = tx.ExecContext(r.Context(), "UPDATE platform.relationships SET to_entity_id = $3 WHERE workspace_id = $1 AND to_entity_id = $2", workspaceID, p.SourceEntityID, p.TargetEntityID)
+		movedChunkRefIDs := make([]string, 0)
+		cRows, err := tx.QueryContext(r.Context(), "UPDATE platform.chapter_chunk_entity_refs SET entity_id = $3 WHERE workspace_id = $1 AND entity_id = $2 RETURNING id::text", workspaceID, p.SourceEntityID, p.TargetEntityID)
+		if err != nil {
+			writeProblem(w, 500, problem{Title: "Database error", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
+			return
+		}
+		for cRows.Next() {
+			var id string
+			if cRows.Scan(&id) == nil {
+				movedChunkRefIDs = append(movedChunkRefIDs, id)
+			}
+		}
+		cRows.Close()
+
+		movedEventParticipantIDs := make([]string, 0)
+		epRows, err := tx.QueryContext(r.Context(), "UPDATE platform.narrative_event_participants SET entity_id = $3 WHERE workspace_id = $1 AND entity_id = $2 RETURNING id::text", workspaceID, p.SourceEntityID, p.TargetEntityID)
+		if err != nil {
+			writeProblem(w, 500, problem{Title: "Database error", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
+			return
+		}
+		for epRows.Next() {
+			var id string
+			if epRows.Scan(&id) == nil {
+				movedEventParticipantIDs = append(movedEventParticipantIDs, id)
+			}
+		}
+		epRows.Close()
+
+		movedRelationshipFromIDs := make([]string, 0)
+		fromRows, err := tx.QueryContext(r.Context(), "UPDATE platform.relationships SET from_entity_id = $3 WHERE workspace_id = $1 AND from_entity_id = $2 RETURNING id::text", workspaceID, p.SourceEntityID, p.TargetEntityID)
+		if err != nil {
+			writeProblem(w, 500, problem{Title: "Database error", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
+			return
+		}
+		for fromRows.Next() {
+			var id string
+			if fromRows.Scan(&id) == nil {
+				movedRelationshipFromIDs = append(movedRelationshipFromIDs, id)
+			}
+		}
+		fromRows.Close()
+		movedRelationshipToIDs := make([]string, 0)
+		toRows, err := tx.QueryContext(r.Context(), "UPDATE platform.relationships SET to_entity_id = $3 WHERE workspace_id = $1 AND to_entity_id = $2 RETURNING id::text", workspaceID, p.SourceEntityID, p.TargetEntityID)
+		if err != nil {
+			writeProblem(w, 500, problem{Title: "Database error", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
+			return
+		}
+		for toRows.Next() {
+			var id string
+			if toRows.Scan(&id) == nil {
+				movedRelationshipToIDs = append(movedRelationshipToIDs, id)
+			}
+		}
+		toRows.Close()
 		_, _ = tx.ExecContext(r.Context(), "UPDATE platform.entities SET archived_at = now(), updated_at = now() WHERE id = $1 AND workspace_id = $2", p.SourceEntityID, workspaceID)
 
 		var targetVersion int
@@ -796,11 +883,16 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 
 		aliasJSON, _ := json.Marshal(movedAliasIDs)
 		mentionJSON, _ := json.Marshal(movedMentionIDs)
+		chunkRefJSON, _ := json.Marshal(movedChunkRefIDs)
+		eventParticipantJSON, _ := json.Marshal(movedEventParticipantIDs)
+		relationshipFromJSON, _ := json.Marshal(movedRelationshipFromIDs)
+		relationshipToJSON, _ := json.Marshal(movedRelationshipToIDs)
+		createdAliasJSON, _ := json.Marshal(createdAliasIDs)
 		mergeID := newUUID()
 		if _, err = tx.ExecContext(
 			r.Context(),
-			"INSERT INTO platform.entity_merges (id, workspace_id, source_entity_id, target_entity_id, target_version_at_merge, moved_alias_ids, moved_mention_ids, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-			mergeID, workspaceID, p.SourceEntityID, p.TargetEntityID, targetVersion, string(aliasJSON), string(mentionJSON), subject,
+			"INSERT INTO platform.entity_merges (id, workspace_id, source_entity_id, target_entity_id, target_version_at_merge, moved_alias_ids, moved_mention_ids, moved_chunk_ref_ids, moved_event_participant_ids, moved_relationship_from_ids, moved_relationship_to_ids, created_alias_ids, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+			mergeID, workspaceID, p.SourceEntityID, p.TargetEntityID, targetVersion, string(aliasJSON), string(mentionJSON), string(chunkRefJSON), string(eventParticipantJSON), string(relationshipFromJSON), string(relationshipToJSON), string(createdAliasJSON), subject,
 		); err != nil {
 			writeProblem(w, 500, problem{Title: "Database error", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
 			return
@@ -842,13 +934,13 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 
 		var sourceID, targetID string
 		var targetVersionAtMerge int
-		var aliasRaw, mentionRaw []byte
+		var aliasRaw, mentionRaw, chunkRefRaw, eventParticipantRaw, relationshipFromRaw, relationshipToRaw, createdAliasRaw []byte
 		var undoneAt sql.NullTime
 		err = tx.QueryRowContext(
 			r.Context(),
-			"SELECT source_entity_id::text, target_entity_id::text, target_version_at_merge, moved_alias_ids, moved_mention_ids, undone_at FROM platform.entity_merges WHERE id = $1 AND workspace_id = $2",
+			"SELECT source_entity_id::text, target_entity_id::text, target_version_at_merge, moved_alias_ids, moved_mention_ids, moved_chunk_ref_ids, moved_event_participant_ids, moved_relationship_from_ids, moved_relationship_to_ids, created_alias_ids, undone_at FROM platform.entity_merges WHERE id = $1 AND workspace_id = $2",
 			mergeID, workspaceID,
-		).Scan(&sourceID, &targetID, &targetVersionAtMerge, &aliasRaw, &mentionRaw, &undoneAt)
+		).Scan(&sourceID, &targetID, &targetVersionAtMerge, &aliasRaw, &mentionRaw, &chunkRefRaw, &eventParticipantRaw, &relationshipFromRaw, &relationshipToRaw, &createdAliasRaw, &undoneAt)
 		if err == sql.ErrNoRows {
 			writeProblem(w, 404, problem{Title: "Merge record not found", Status: 404, Code: "MERGE_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
@@ -875,6 +967,30 @@ func registerCurationRelationshipRoutes(mux *http.ServeMux, db *sql.DB, services
 		}
 		for _, mid := range mentionIDs {
 			_, _ = tx.ExecContext(r.Context(), "UPDATE platform.entity_mentions SET entity_id = $3 WHERE id = $1 AND workspace_id = $2", mid, workspaceID, sourceID)
+		}
+		var chunkRefIDs []string
+		_ = json.Unmarshal(chunkRefRaw, &chunkRefIDs)
+		for _, refID := range chunkRefIDs {
+			_, _ = tx.ExecContext(r.Context(), "UPDATE platform.chapter_chunk_entity_refs SET entity_id = $3 WHERE id = $1 AND workspace_id = $2", refID, workspaceID, sourceID)
+		}
+		var eventParticipantIDs []string
+		_ = json.Unmarshal(eventParticipantRaw, &eventParticipantIDs)
+		for _, participantID := range eventParticipantIDs {
+			_, _ = tx.ExecContext(r.Context(), "UPDATE platform.narrative_event_participants SET entity_id = $3 WHERE id = $1 AND workspace_id = $2", participantID, workspaceID, sourceID)
+		}
+		var relationshipFromIDs, relationshipToIDs []string
+		_ = json.Unmarshal(relationshipFromRaw, &relationshipFromIDs)
+		_ = json.Unmarshal(relationshipToRaw, &relationshipToIDs)
+		for _, relationshipID := range relationshipFromIDs {
+			_, _ = tx.ExecContext(r.Context(), "UPDATE platform.relationships SET from_entity_id = $3 WHERE id = $1 AND workspace_id = $2", relationshipID, workspaceID, sourceID)
+		}
+		for _, relationshipID := range relationshipToIDs {
+			_, _ = tx.ExecContext(r.Context(), "UPDATE platform.relationships SET to_entity_id = $3 WHERE id = $1 AND workspace_id = $2", relationshipID, workspaceID, sourceID)
+		}
+		var createdAliasIDs []string
+		_ = json.Unmarshal(createdAliasRaw, &createdAliasIDs)
+		for _, aliasID := range createdAliasIDs {
+			_, _ = tx.ExecContext(r.Context(), "DELETE FROM platform.entity_aliases WHERE id=$1 AND workspace_id=$2 AND entity_id=$3", aliasID, workspaceID, targetID)
 		}
 		_, _ = tx.ExecContext(r.Context(), "UPDATE platform.entity_merges SET undone_at = now() WHERE id = $1 AND workspace_id = $2", mergeID, workspaceID)
 		if tx.Commit() != nil {

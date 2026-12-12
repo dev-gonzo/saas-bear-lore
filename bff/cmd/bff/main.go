@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,20 +27,41 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel()}))
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+
 	authManager, err := auth.New(ctx, cfg)
 	if err != nil {
 		logger.Error("authentication startup check failed", "error", err)
 		os.Exit(1)
 	}
 	defer authManager.Close()
-	server := &http.Server{Addr: cfg.HTTPAddress(), Handler: apphttp.NewRouter(logger, cfg, authManager), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+
+	ln, err := net.Listen("tcp", cfg.HTTPAddress())
+	if err != nil {
+		logger.Error("failed to bind http listener", "error", err)
+		os.Exit(1)
+	}
+	boundAddr := ln.Addr().(*net.TCPAddr)
+	actualURL := fmt.Sprintf("http://127.0.0.1:%d", boundAddr.Port)
+
+	server := &http.Server{
+		Handler:           apphttp.NewRouter(logger, cfg, authManager),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
 	go func() {
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		readyPayload, _ := json.Marshal(map[string]string{
+			"service": "bff",
+			"url":     actualURL,
+		})
+		fmt.Printf("BEAR_LORE_BFF_READY %s\n", readyPayload)
+		logger.Info("bff started", "address", boundAddr.String())
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("http server stopped unexpectedly", "error", err)
 			cancel()
 		}
 	}()
-	logger.Info("bff started", "address", cfg.HTTPAddress())
+
 	<-ctx.Done()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()

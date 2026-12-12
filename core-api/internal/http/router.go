@@ -37,7 +37,7 @@ type problem struct {
 	CorrelationID string `json:"correlationId"`
 }
 
-func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, services *auth.ServiceVerifier) http.Handler {
+func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, services *auth.ServiceVerifier, systemKey *auth.SystemKeyVerifier) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", healthHandler(serviceName, version, nil))
 	mux.HandleFunc("GET /health/ready", healthHandler(serviceName, version, db))
@@ -462,10 +462,81 @@ func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, ser
 		}
 		writeJSON(w, 200, map[string]any{"items": items, "limit": limit, "offset": offset})
 	})
-	mux.HandleFunc("PATCH /internal/universes/{id}", func(w http.ResponseWriter,r *http.Request){
-		if services.Verify(r.Context(),r.Header.Get("Authorization"))!=nil{http.Error(w,"unauthorized",401);return};subject,workspaceID,id:=strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")),strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")),r.PathValue("id");var p struct{Name string `json:"name"`;Description string `json:"description"`;ExpectedVersion int `json:"expectedVersion"`};if subject==""||!uuidPattern.MatchString(workspaceID)||!uuidPattern.MatchString(id)||json.NewDecoder(http.MaxBytesReader(w,r.Body,8192)).Decode(&p)!=nil{writeProblem(w,400,problem{Title:"Invalid universe",Status:400,Code:"UNIVERSE_REJECTED",CorrelationID:correlationID(r)});return};p.Name,p.Description=strings.TrimSpace(p.Name),strings.TrimSpace(p.Description);if p.Name==""||len([]rune(p.Name))>120||len([]rune(p.Description))>4000||p.ExpectedVersion<1{writeProblem(w,400,problem{Title:"Invalid universe",Status:400,Code:"UNIVERSE_REJECTED",CorrelationID:correlationID(r)});return};var role string;err:=db.QueryRowContext(r.Context(),"SELECT role FROM platform.workspace_memberships WHERE workspace_id=$1 AND subject=$2",workspaceID,subject).Scan(&role);if err!=nil||!rbac.Allows(role,rbac.CapabilityContentWrite){writeProblem(w,403,problem{Title:"Universe forbidden",Status:403,Code:"UNIVERSE_FORBIDDEN",CorrelationID:correlationID(r)});return};var out struct{ID string `json:"id"`;Name string `json:"name"`;Description string `json:"description"`;Version int `json:"version"`;WorkspaceID string `json:"workspaceId"`};out.WorkspaceID=workspaceID;err=db.QueryRowContext(r.Context(),"UPDATE platform.universes SET name=$1,description=$2,version=version+1,updated_at=now() WHERE id=$3 AND workspace_id=$4 AND archived_at IS NULL AND version=$5 RETURNING id::text,name,description,version",p.Name,p.Description,id,workspaceID,p.ExpectedVersion).Scan(&out.ID,&out.Name,&out.Description,&out.Version);if err==sql.ErrNoRows{writeProblem(w,409,problem{Title:"Universe changed",Status:409,Code:"UNIVERSE_VERSION_CONFLICT",CorrelationID:correlationID(r)});return};if err!=nil{writeProblem(w,503,problem{Title:"Service unavailable",Status:503,Code:"UNIVERSE_FAILED",CorrelationID:correlationID(r)});return};writeJSON(w,200,out)
+	mux.HandleFunc("PATCH /internal/universes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+		var p struct {
+			Name            string `json:"name"`
+			Description     string `json:"description"`
+			ExpectedVersion int    `json:"expectedVersion"`
+		}
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(id) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&p) != nil {
+			writeProblem(w, 400, problem{Title: "Invalid universe", Status: 400, Code: "UNIVERSE_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		p.Name, p.Description = strings.TrimSpace(p.Name), strings.TrimSpace(p.Description)
+		if p.Name == "" || len([]rune(p.Name)) > 120 || len([]rune(p.Description)) > 4000 || p.ExpectedVersion < 1 {
+			writeProblem(w, 400, problem{Title: "Invalid universe", Status: 400, Code: "UNIVERSE_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		var role string
+		err := db.QueryRowContext(r.Context(), "SELECT role FROM platform.workspace_memberships WHERE workspace_id=$1 AND subject=$2", workspaceID, subject).Scan(&role)
+		if err != nil || !rbac.Allows(role, rbac.CapabilityContentWrite) {
+			writeProblem(w, 403, problem{Title: "Universe forbidden", Status: 403, Code: "UNIVERSE_FORBIDDEN", CorrelationID: correlationID(r)})
+			return
+		}
+		var out struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Version     int    `json:"version"`
+			WorkspaceID string `json:"workspaceId"`
+		}
+		out.WorkspaceID = workspaceID
+		err = db.QueryRowContext(r.Context(), "UPDATE platform.universes SET name=$1,description=$2,version=version+1,updated_at=now() WHERE id=$3 AND workspace_id=$4 AND archived_at IS NULL AND version=$5 RETURNING id::text,name,description,version", p.Name, p.Description, id, workspaceID, p.ExpectedVersion).Scan(&out.ID, &out.Name, &out.Description, &out.Version)
+		if err == sql.ErrNoRows {
+			writeProblem(w, 409, problem{Title: "Universe changed", Status: 409, Code: "UNIVERSE_VERSION_CONFLICT", CorrelationID: correlationID(r)})
+			return
+		}
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "UNIVERSE_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		writeJSON(w, 200, out)
 	})
-	for _, action := range []struct{path string; archive bool}{{"POST /internal/universes/{id}/archive",true},{"POST /internal/universes/{id}/restore",false}} { a:=action; mux.HandleFunc(a.path,func(w http.ResponseWriter,r *http.Request){if services.Verify(r.Context(),r.Header.Get("Authorization"))!=nil{http.Error(w,"unauthorized",401);return};subject,workspaceID,id:=strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")),strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")),r.PathValue("id");var role string;err:=db.QueryRowContext(r.Context(),"SELECT role FROM platform.workspace_memberships WHERE workspace_id=$1 AND subject=$2",workspaceID,subject).Scan(&role);if err!=nil||!rbac.Allows(role,rbac.CapabilityContentWrite){writeProblem(w,403,problem{Title:"Universe forbidden",Status:403,Code:"UNIVERSE_FORBIDDEN",CorrelationID:correlationID(r)});return};q:="UPDATE platform.universes SET archived_at=now(),version=version+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND archived_at IS NULL";if !a.archive{q="UPDATE platform.universes SET archived_at=NULL,version=version+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND archived_at IS NOT NULL"};res,err:=db.ExecContext(r.Context(),q,id,workspaceID);n,_:=res.RowsAffected();if err!=nil||n!=1{writeProblem(w,404,problem{Title:"Universe unavailable",Status:404,Code:"UNIVERSE_NOT_FOUND",CorrelationID:correlationID(r)});return};w.WriteHeader(204)}) }
+	for _, action := range []struct {
+		path    string
+		archive bool
+	}{{"POST /internal/universes/{id}/archive", true}, {"POST /internal/universes/{id}/restore", false}} {
+		a := action
+		mux.HandleFunc(a.path, func(w http.ResponseWriter, r *http.Request) {
+			if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+				http.Error(w, "unauthorized", 401)
+				return
+			}
+			subject, workspaceID, id := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+			var role string
+			err := db.QueryRowContext(r.Context(), "SELECT role FROM platform.workspace_memberships WHERE workspace_id=$1 AND subject=$2", workspaceID, subject).Scan(&role)
+			if err != nil || !rbac.Allows(role, rbac.CapabilityContentWrite) {
+				writeProblem(w, 403, problem{Title: "Universe forbidden", Status: 403, Code: "UNIVERSE_FORBIDDEN", CorrelationID: correlationID(r)})
+				return
+			}
+			q := "UPDATE platform.universes SET archived_at=now(),version=version+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND archived_at IS NULL"
+			if !a.archive {
+				q = "UPDATE platform.universes SET archived_at=NULL,version=version+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND archived_at IS NOT NULL"
+			}
+			res, err := db.ExecContext(r.Context(), q, id, workspaceID)
+			n, _ := res.RowsAffected()
+			if err != nil || n != 1 {
+				writeProblem(w, 404, problem{Title: "Universe unavailable", Status: 404, Code: "UNIVERSE_NOT_FOUND", CorrelationID: correlationID(r)})
+				return
+			}
+			w.WriteHeader(204)
+		})
+	}
 	mux.HandleFunc("GET /internal/technical/context", func(w http.ResponseWriter, r *http.Request) {
 		if err := services.Verify(r.Context(), r.Header.Get("Authorization")); err != nil {
 			writeProblem(w, http.StatusUnauthorized, problem{Type: "about:blank", Title: "Unauthorized", Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
@@ -509,11 +580,14 @@ func NewRouter(logger *slog.Logger, db *sql.DB, serviceName, version string, ser
 		writeJSON(w, http.StatusOK, map[string]any{"status": "accepted", "duplicate": !inserted})
 	})
 	registerWorkRoutes(mux, db, services)
+	registerDashboardRoutes(mux, db, services)
 	registerArtifactRoutes(mux, db, services)
 	registerArtifactLifecycleRoutes(mux, db, services)
 	registerManuscriptRoutes(mux, db, services)
 	registerLayoutRoutes(mux, db, services)
 	registerReviewRoutes(mux, db, services)
+	registerContextualizationRoutes(mux, db, services, systemKey)
+	registerAuthorContentRoutes(mux, db, services)
 	registerManuscriptRevisionRoutes(mux, db, services)
 	registerManuscriptIORoutes(mux, db, services)
 	registerCatalogRoutes(mux, db, services)

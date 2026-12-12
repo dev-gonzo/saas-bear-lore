@@ -31,4 +31,10 @@ test('UC-046: menu da conta respeita o tema claro', async ({ page }) => {
   await expect(popover).toBeVisible();
   await expect(popover).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(popover).toHaveCSS('color', 'rgb(23, 21, 38)');
+
+  const logo = page.locator('.app-brand img');
+  await expect(logo).toHaveAttribute('src', '/logo-black.png');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(logo).toHaveCSS('border-top-width', '0px');
+  await expect(logo).toHaveCSS('box-shadow', 'none');
 });

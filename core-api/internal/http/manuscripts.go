@@ -18,7 +18,7 @@ type sectionNode struct {
 	Title        string        `json:"title"`
 	Position     int           `json:"position"`
 	Version      int           `json:"version"`
-	Children     []sectionNode `json:"children,omitempty"`
+	Children     []sectionNode `json:"children"`
 }
 
 func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVerifier) {
@@ -247,11 +247,20 @@ func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Ser
 		}
 		for i := range rootChapters {
 			rootChapters[i].Children = scenesByChapter[rootChapters[i].ID]
+			if rootChapters[i].Children == nil {
+				rootChapters[i].Children = []sectionNode{}
+			}
 		}
 		for i := range parts {
 			ch := chaptersByPart[parts[i].ID]
+			if ch == nil {
+				ch = []sectionNode{}
+			}
 			for j := range ch {
 				ch[j].Children = scenesByChapter[ch[j].ID]
+				if ch[j].Children == nil {
+					ch[j].Children = []sectionNode{}
+				}
 			}
 			parts[i].Children = ch
 		}
@@ -359,9 +368,16 @@ func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Ser
 			writeProblem(w, 400, problem{Title: "Scene requires parent chapter", Status: 400, Code: "SECTION_HIERARCHY_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_REORDER_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+
 		var out sectionNode
 		var pID sql.NullString
-		err := db.QueryRowContext(
+		err = tx.QueryRowContext(
 			r.Context(),
 			"UPDATE platform.manuscript_sections SET parent_id=$1,position=$2,version=version+1,updated_at=now() WHERE id=$3 AND workspace_id=$4 AND archived_at IS NULL AND version=$5 RETURNING id::text,manuscript_id::text,parent_id::text,section_type,title,position,version",
 			parentArg, p.Position, id, workspaceID, p.ExpectedVersion,
@@ -374,6 +390,47 @@ func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Ser
 			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_REORDER_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
+
+		siblingRows, err := tx.QueryContext(
+			r.Context(),
+			"SELECT id::text FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND section_type=$3 AND parent_id IS NOT DISTINCT FROM $4 AND archived_at IS NULL AND id<>$5 ORDER BY position ASC, created_at ASC",
+			manuscriptID, workspaceID, secType, parentArg, id,
+		)
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_REORDER_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		var siblings []string
+		for siblingRows.Next() {
+			var sid string
+			if siblingRows.Scan(&sid) == nil {
+				siblings = append(siblings, sid)
+			}
+		}
+		_ = siblingRows.Close()
+
+		targetPos := p.Position
+		if targetPos < 0 {
+			targetPos = 0
+		}
+		if targetPos > len(siblings) {
+			targetPos = len(siblings)
+		}
+		ordered := make([]string, 0, len(siblings)+1)
+		ordered = append(ordered, siblings[:targetPos]...)
+		ordered = append(ordered, id)
+		ordered = append(ordered, siblings[targetPos:]...)
+		for idx, sid := range ordered {
+			if _, err := tx.ExecContext(r.Context(), "UPDATE platform.manuscript_sections SET position=$1,updated_at=now() WHERE id=$2 AND workspace_id=$3", idx, sid, workspaceID); err != nil {
+				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_REORDER_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_REORDER_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		out.Position = targetPos
 		if pID.Valid {
 			val := pID.String
 			out.ParentID = &val
@@ -391,8 +448,8 @@ func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Ser
 			writeProblem(w, 400, problem{Title: "Invalid section", Status: 400, Code: "SECTION_REJECTED", CorrelationID: correlationID(r)})
 			return
 		}
-		var manuscriptID string
-		if db.QueryRowContext(r.Context(), "SELECT manuscript_id::text FROM platform.manuscript_sections WHERE id=$1 AND workspace_id=$2 AND archived_at IS NULL", id, workspaceID).Scan(&manuscriptID) != nil {
+		var manuscriptID, secType string
+		if db.QueryRowContext(r.Context(), "SELECT manuscript_id::text, section_type FROM platform.manuscript_sections WHERE id=$1 AND workspace_id=$2 AND archived_at IS NULL", id, workspaceID).Scan(&manuscriptID, &secType) != nil {
 			writeProblem(w, 404, problem{Title: "Section not found", Status: 404, Code: "SECTION_NOT_FOUND", CorrelationID: correlationID(r)})
 			return
 		}
@@ -400,7 +457,48 @@ func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Ser
 			writeProblem(w, 403, problem{Title: "Section forbidden", Status: 403, Code: "SECTION_FORBIDDEN", CorrelationID: correlationID(r)})
 			return
 		}
-		res, err := db.ExecContext(r.Context(), "UPDATE platform.manuscript_sections SET archived_at=now(),version=version+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND archived_at IS NULL", id, workspaceID)
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_ARCHIVE_FAILED", CorrelationID: correlationID(r)})
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		if secType == "PART" {
+			var nextPos int
+			_ = tx.QueryRowContext(
+				r.Context(),
+				"SELECT COALESCE(MAX(position), -1) + 1 FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND section_type='CHAPTER' AND parent_id IS NULL AND archived_at IS NULL",
+				manuscriptID, workspaceID,
+			).Scan(&nextPos)
+			childRows, err := tx.QueryContext(
+				r.Context(),
+				"SELECT id::text FROM platform.manuscript_sections WHERE manuscript_id=$1 AND workspace_id=$2 AND section_type='CHAPTER' AND parent_id=$3 AND archived_at IS NULL ORDER BY position ASC, created_at ASC",
+				manuscriptID, workspaceID, id,
+			)
+			if err != nil {
+				writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_ARCHIVE_FAILED", CorrelationID: correlationID(r)})
+				return
+			}
+			var childIDs []string
+			for childRows.Next() {
+				var cid string
+				if childRows.Scan(&cid) == nil {
+					childIDs = append(childIDs, cid)
+				}
+			}
+			_ = childRows.Close()
+			for idx, cid := range childIDs {
+				if _, err := tx.ExecContext(
+					r.Context(),
+					"UPDATE platform.manuscript_sections SET parent_id=NULL,position=$1,version=version+1,updated_at=now() WHERE id=$2 AND workspace_id=$3 AND archived_at IS NULL",
+					nextPos+idx, cid, workspaceID,
+				); err != nil {
+					writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_ARCHIVE_FAILED", CorrelationID: correlationID(r)})
+					return
+				}
+			}
+		}
+		res, err := tx.ExecContext(r.Context(), "UPDATE platform.manuscript_sections SET archived_at=now(),version=version+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND archived_at IS NULL", id, workspaceID)
 		if err != nil {
 			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_ARCHIVE_FAILED", CorrelationID: correlationID(r)})
 			return
@@ -408,6 +506,10 @@ func registerManuscriptRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Ser
 		n, _ := res.RowsAffected()
 		if n != 1 {
 			writeProblem(w, 404, problem{Title: "Section not found", Status: 404, Code: "SECTION_NOT_FOUND", CorrelationID: correlationID(r)})
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeProblem(w, 503, problem{Title: "Service unavailable", Status: 503, Code: "SECTION_ARCHIVE_FAILED", CorrelationID: correlationID(r)})
 			return
 		}
 		w.WriteHeader(204)

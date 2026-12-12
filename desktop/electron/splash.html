@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bear Lore</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --window-bg: #f7f7fb;
+        --titlebar-bg: #f7f7fb;
+        --panel-bg: #ffffff;
+        --panel-border: #d7d9e5;
+        --text-color: #262638;
+        --muted-color: #687087;
+        --spinner-track: #d7d9e5;
+        --error-bg: #fff0f0;
+        --error-border: #e6a6aa;
+        --error-color: #9d2736;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --window-bg: #111318;
+        --titlebar-bg: #0c0c18;
+        --panel-bg: #191d26;
+        --panel-border: #2b3140;
+        --text-color: #e6e9ef;
+        --muted-color: #9aa3b2;
+        --spinner-track: #2b3140;
+        --error-bg: #231518;
+        --error-border: #5c262c;
+        --error-color: #ff7b72;
+      }
+      body {
+        margin: 0;
+        padding-top: 32px;
+        box-sizing: border-box;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: var(--window-bg);
+        color: var(--text-color);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+      }
+      .desktop-titlebar {
+        position: fixed;
+        inset: 0 0 auto;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        padding: 0 148px 0 12px;
+        -webkit-app-region: drag;
+        user-select: none;
+        color: var(--text-color);
+        background: var(--titlebar-bg);
+        font-size: 12px;
+      }
+      .card {
+        background: var(--panel-bg);
+        border: 1px solid var(--panel-border);
+        border-radius: 14px;
+        padding: 32px 36px;
+        width: 420px;
+        text-align: center;
+      }
+      .logo {
+        width: 56px;
+        height: 56px;
+        margin-bottom: 14px;
+        padding: 6px;
+        background: #ffffff;
+        box-sizing: content-box;
+        border-radius: 12px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      .status-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 14px;
+        color: var(--muted-color);
+        font-size: 14px;
+      }
+      .spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid var(--spinner-track);
+        border-top-color: #7c8cff;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+        flex-shrink: 0;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .error-box {
+        display: none;
+        margin-top: 16px;
+        padding: 12px;
+        border-radius: 8px;
+        background: var(--error-bg);
+        border: 1px solid var(--error-border);
+        color: var(--error-color);
+        font-size: 12px;
+        text-align: left;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .error-box.visible {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="desktop-titlebar">Bear Lore</div>
+    <div class="card">
+      <img class="logo" src="./logo-black.png" alt="Bear Lore" />
+      <h1>BEAR LORE</h1>
+      <div class="status-row">
+        <span id="spinner" class="spinner"></span>
+        <span id="message">Inicializando carregamento...</span>
+      </div>
+      <div id="errorBox" class="error-box"></div>
+    </div>
+    <script>
+      const msgEl = document.getElementById('message');
+      const spinnerEl = document.getElementById('spinner');
+      const errorBoxEl = document.getElementById('errorBox');
+
+      function render(state) {
+        if (state.status === 'error') {
+          spinnerEl.style.display = 'none';
+          msgEl.textContent = 'Não foi possível iniciar o Bear Lore.';
+          errorBoxEl.textContent = state.message || 'Erro desconhecido';
+          errorBoxEl.classList.add('visible');
+          return;
+        }
+        spinnerEl.style.display = 'inline-block';
+        errorBoxEl.classList.remove('visible');
+        msgEl.textContent = state.message || 'Inicializando...';
+      }
+
+      if (window.bearLore?.runtime) {
+        window.bearLore.runtime.getStatus().then(render);
+        window.bearLore.runtime.onStatusChanged(render);
+      }
+      if (window.bearLore?.settings?.get) {
+        window.bearLore.settings.get().then((settings) => {
+          const theme = settings.theme === 'dark' ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          window.bearLore.window?.setTheme?.(theme);
+        }).catch(() => {});
+      }
+    </script>
+  </body>
+</html>

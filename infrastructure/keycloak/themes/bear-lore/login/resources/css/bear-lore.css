@@ -1,8 +1,0 @@
-body { background: radial-gradient(circle at 16% 88%, #003e65 0, transparent 36%), radial-gradient(circle at 82% 12%, #4a228d 0, transparent 38%), #090914 !important; color: #f5f3ff; }
-#kc-header-wrapper { font-size: 0 !important; margin: 2.25rem auto 1.5rem !important; width: 220px; height: 150px; background: url('../img/logo.png') center/contain no-repeat; }
-.kc-login-pf-page, .login-pf-page { padding-top: 1rem; }
-.card-pf, .pf-v5-c-login__main { background: rgba(18, 17, 33, .92) !important; border: 1px solid rgba(138, 92, 255, .45) !important; border-radius: 18px !important; box-shadow: 0 24px 60px rgba(0,0,0,.42) !important; }
-.pf-v5-c-login__main-header, .card-pf h1 { color: #fff !important; }
-.pf-v5-c-form-control, input[type='text'], input[type='password'], input[type='email'] { background: #111020 !important; border-color: #55468b !important; color: #fff !important; border-radius: 10px !important; }
-.pf-v5-c-button.pf-m-primary, #kc-login, input[type='submit'] { background: linear-gradient(100deg,#00b7f5,#713cf0) !important; border: 0 !important; border-radius: 10px !important; font-weight: 700 !important; }
-a { color: #6ee5ff !important; } .pf-v5-c-login__main-footer-band { background: transparent !important; }

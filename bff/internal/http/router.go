@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/dev-gonzo/saas-bear-lore/bff/internal/auth"
@@ -24,25 +27,6 @@ func NewRouter(logger *slog.Logger, cfg config.Config, sessions *auth.Manager) h
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { writeHealth(w) })
 	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) { writeHealth(w) })
-	mux.HandleFunc("GET /auth/login", sessions.Login)
-	mux.HandleFunc("GET /auth/register", sessions.Register)
-	mux.HandleFunc("GET /auth/recover", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, cfg.OIDCExternalIssuerURL+"/login-actions/reset-credentials?client_id="+cfg.OIDCClientID, http.StatusFound)
-	})
-	mux.HandleFunc("GET /auth/callback", func(w http.ResponseWriter, r *http.Request) {
-		if err := sessions.Callback(w, r); err != nil {
-			http.Error(w, "invalid authentication response", http.StatusBadRequest)
-			return
-		}
-		http.Redirect(w, r, "/", http.StatusFound)
-	})
-	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
-		if err := sessions.Logout(w, r); err != nil {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
 	mux.HandleFunc("GET /api/technical/session", func(w http.ResponseWriter, r *http.Request) {
 		session, _, err := sessions.Session(r)
 		if err != nil {
@@ -410,19 +394,43 @@ func NewRouter(logger *slog.Logger, cfg config.Config, sessions *auth.Manager) h
 		}
 	})
 	registerWorkRoutes(mux, sessions, core)
+	registerDashboardRoutes(mux, sessions, core)
 	registerArtifactRoutes(mux, sessions, core)
 	registerManuscriptRoutes(mux, sessions, core)
 	registerReviewRoutes(mux, sessions, core, ai)
 	registerCatalogRoutes(mux, sessions, core)
 	registerCurationEventRoutes(mux, sessions, core)
 	registerNarrativeResearchRoutes(mux, sessions, core)
+	registerAuthorContentRoutes(mux, sessions, core)
 	registerRAGAIRoutes(mux, sessions, core)
 	registerContinuityPlanningRoutes(mux, sessions, core)
 	registerArcsEditorialGoalsRoutes(mux, sessions, core)
 	registerReportsOpsPlansRoutes(mux, sessions, core)
 	registerBillingImportRoutes(mux, sessions, core)
 	registerWorkImportRoutes(mux, sessions, core)
+	if cfg.FrontendDistDir != "" {
+		mux.Handle("/", spaHandler(cfg.FrontendDistDir))
+	}
 	return requestLog(logger, mux)
+}
+
+func spaHandler(distDir string) http.Handler {
+	fileServer := http.FileServer(http.Dir(distDir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/health/") {
+			http.NotFound(w, r)
+			return
+		}
+		cleanPath := filepath.Clean(strings.TrimLeft(r.URL.Path, "/"))
+		if cleanPath != "." && cleanPath != "" {
+			fullPath := filepath.Join(distDir, cleanPath)
+			if info, err := os.Stat(fullPath); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.ServeFile(w, r, filepath.Join(distDir, "index.html"))
+	})
 }
 func writeHealth(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -161,12 +161,14 @@ export class LayoutService {
     format: 'docx' | 'pdf' | 'epub' | 'markdown',
     manuscriptId: string,
     csrfToken: string,
-    sectionIds?: string[]
+    sectionIds?: string[],
+    exportScope?: string
   ): Observable<{ format: string; contentBase64?: string; content?: string; sizeBytes?: number }> {
-    const payload: { manuscriptId: string; sectionIds?: string[] } = { manuscriptId };
+    const payload: { manuscriptId: string; sectionIds?: string[]; exportScope?: string } = { manuscriptId };
     if (sectionIds && sectionIds.length > 0) {
       payload.sectionIds = sectionIds;
     }
+    if (exportScope) payload.exportScope = exportScope;
     return this.http.post<{ format: string; contentBase64?: string; content?: string; sizeBytes?: number }>(
       `/api/exports/${format}`,
       payload,

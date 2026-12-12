@@ -16,6 +16,7 @@ export interface ReviewMatch {
   ruleId: string;
   ruleCategory: string;
   category: ReviewCategory;
+  paragraph?: number;
   from?: number;
   to?: number;
   chapterId?: string;
@@ -26,6 +27,51 @@ export interface ReviewCheckResponse {
   available: boolean;
   language: string;
   matches: ReviewMatch[];
+}
+
+export interface StyleEditorialReport {
+  state: string;
+  interventionNeed: string;
+  formulaicPresence: string;
+  voiceConsistency: string;
+  rhythm: string;
+  atmosphere: string;
+  tension: string;
+  specificity: string;
+  paragraphsAnalyzed: number;
+  paragraphsWithoutIntervention: number;
+  paragraphsWithIntervention: number;
+  counts: {
+    high: number;
+    medium: number;
+    low: number;
+    technical: number;
+    tense: number;
+    clarity: number;
+    repetitionRedundancy: number;
+    formulaicPatterns: number;
+    rhythmStructure: number;
+    dialogue: number;
+    editorialOpportunities: number;
+  };
+  diagnosis: string[];
+  strengths: string[];
+  weaknesses: string[];
+  preserve: string[];
+}
+
+export interface StyleReviewPattern {
+  name: string;
+  count: number;
+  paragraphs: number[];
+  intensity: string;
+  effect: string;
+}
+
+export interface StyleReviewResponse extends ReviewCheckResponse {
+  model?: string;
+  report: StyleEditorialReport;
+  patterns: StyleReviewPattern[];
 }
 
 export interface DictionaryTerm {
@@ -61,6 +107,18 @@ export class ReviewService {
       switchMap((session) =>
         this.http.post<ReviewCheckResponse>(
           `/api/works/${workId}/review/check`,
+          { text, language },
+          { headers: { 'X-CSRF-Token': session.csrfToken } },
+        ),
+      ),
+    );
+  }
+
+  checkStyle(workId: string, text: string, language: string): Observable<StyleReviewResponse> {
+    return this.state.getTechnicalSession().pipe(
+      switchMap((session) =>
+        this.http.post<StyleReviewResponse>(
+          `/api/works/${workId}/review/style-check`,
           { text, language },
           { headers: { 'X-CSRF-Token': session.csrfToken } },
         ),

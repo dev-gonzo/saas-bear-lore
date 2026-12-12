@@ -144,7 +144,7 @@ test.describe('Work import preview, chapter boundaries, atomic commit & local OC
     expect(crossCommitRes.status()).toBe(404);
     await ctxB.close();
 
-    // UC-285: Atomic commit creates work + manuscript + 3 ordered chapters + initial scene/revision
+    // UC-285: Atomic commit creates work + manuscript + 3 ordered chapters and chapter revisions.
     const idemKey = `commit-${suffix}`;
     const commitRes = await page.request.post(`/api/imports/previews/${preview.id}/commit`, {
       headers: headersA,
@@ -166,6 +166,15 @@ test.describe('Work import preview, chapter boundaries, atomic commit & local OC
     expect(committed.chapterCount).toBe(3);
     expect(committed.chapterIds).toHaveLength(3);
     expect(committed.deduplicated).toBe(false);
+    const importedOutlineRes = await page.request.get(`/api/manuscripts/${committed.manuscriptId}/outline`);
+    expect(importedOutlineRes.status()).toBe(200);
+    const importedOutline = (await importedOutlineRes.json()) as {
+      parts: Array<{ children: Array<{ sectionType: string; children: Array<{ sectionType: string }> }> }>;
+      chapters: Array<{ sectionType: string; children: Array<{ sectionType: string }> }>;
+    };
+    const importedChapters = [...importedOutline.parts.flatMap((part) => part.children), ...importedOutline.chapters];
+    expect(importedChapters).toHaveLength(3);
+    expect(importedChapters.every((chapter) => chapter.sectionType === 'CHAPTER' && chapter.children.length === 0)).toBe(true);
 
     // UC-285: Idempotent retry with same idempotencyKey returns deduplicated: true & same workId
     const retryRes = await page.request.post(`/api/imports/previews/${preview.id}/commit`, {

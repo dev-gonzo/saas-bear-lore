@@ -10,17 +10,18 @@ test('UC-103/104: exportar manuscrito em PDF e EPUB estruturalmente válidos', a
 
   const work = (await (await page.request.post('/api/works', { headers: { 'X-CSRF-Token': accountA.csrfToken }, data: { title: `Obra Export ${suffix}` } })).json()) as { id: string };
   const ms = (await (await page.request.post(`/api/works/${work.id}/manuscript`, { headers: { 'X-CSRF-Token': accountA.csrfToken } })).json()) as { id: string };
-  const ch = (await (await page.request.post(`/api/manuscripts/${ms.id}/chapters`, { headers: { 'X-CSRF-Token': accountA.csrfToken }, data: { title: 'Capítulo Export' } })).json()) as { id: string };
-  const sc = (await (await page.request.post(`/api/chapters/${ch.id}/scenes`, { headers: { 'X-CSRF-Token': accountA.csrfToken }, data: { title: 'Cena Export' } })).json()) as { id: string; version: number };
+  const ch = (await (await page.request.post(`/api/manuscripts/${ms.id}/chapters`, { headers: { 'X-CSRF-Token': accountA.csrfToken }, data: { title: 'Capítulo Export' } })).json()) as { id: string; version: number };
 
-  await page.request.put(`/api/scenes/${sc.id}/content`, {
+  const savedChapter = await page.request.put(`/api/sections/${ch.id}/content`, {
     headers: { 'X-CSRF-Token': accountA.csrfToken },
-    data: { content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Texto exportado ${suffix}` }] }] }, expectedVersion: sc.version },
+    data: { content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Texto exportado ${suffix}` }] }] }, expectedVersion: ch.version },
   });
+  expect(savedChapter.status(), await savedChapter.text()).toBe(200);
 
   const pdfRes = await page.request.post('/api/exports/pdf', { headers: { 'X-CSRF-Token': accountA.csrfToken }, data: { manuscriptId: ms.id } });
-  expect(pdfRes.status()).toBe(200);
-  const pdfBuf = Buffer.from(((await pdfRes.json()) as { contentBase64: string }).contentBase64, 'base64');
+  const pdfData = await pdfRes.json();
+  expect(pdfRes.status(), JSON.stringify(pdfData)).toBe(200);
+  const pdfBuf = Buffer.from((pdfData as { contentBase64: string }).contentBase64, 'base64');
   const pdfText = pdfBuf.toString('utf8');
   expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
   expect(pdfText).toContain(`Texto exportado ${suffix}`);

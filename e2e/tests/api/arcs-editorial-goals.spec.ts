@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { loginAccountA, uniqueSuffix } from '../../fixtures/auth';
+import { loginAccountA, registerSyntheticAccountB, uniqueSuffix } from '../../fixtures/auth';
 
 test('UC-223 a UC-226 & UC-241/242: ramificações, arcos, vínculo planejado/escrito, metas e evolução', async ({ page }) => {
-  const accountA = await loginAccountA(page);
+  const accountA = await registerSyntheticAccountB(page);
   const suffix = uniqueSuffix();
   const hA = { 'X-CSRF-Token': accountA.csrfToken };
 

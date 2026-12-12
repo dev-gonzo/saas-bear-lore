@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,6 +27,7 @@ type reviewMatch struct {
 	RuleID       string   `json:"ruleId"`
 	RuleCategory string   `json:"ruleCategory"`
 	Category     string   `json:"category"`
+	Paragraph    int      `json:"paragraph,omitempty"`
 }
 
 func registerReviewRoutes(mux *http.ServeMux, db *sql.DB, services *auth.ServiceVerifier) {
@@ -65,7 +67,8 @@ func registerReviewRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Service
 
 		ltURL := strings.TrimRight(os.Getenv("LANGUAGETOOL_URL"), "/")
 		if ltURL == "" {
-			ltURL = "http://languagetool:8010"
+			writeJSON(w, 200, map[string]any{"available": false, "language": lang, "matches": []reviewMatch{}})
+			return
 		}
 		form := url.Values{}
 		form.Set("language", lang)
@@ -148,6 +151,188 @@ func registerReviewRoutes(mux *http.ServeMux, db *sql.DB, services *auth.Service
 			})
 		}
 		writeJSON(w, 200, map[string]any{"available": true, "language": lang, "matches": matches})
+	})
+
+	mux.HandleFunc("POST /internal/works/{id}/review/style-check", func(w http.ResponseWriter, r *http.Request) {
+		if services.Verify(r.Context(), r.Header.Get("Authorization")) != nil {
+			writeProblem(w, 401, problem{Title: "Unauthorized", Status: 401, Code: "UNAUTHORIZED", CorrelationID: correlationID(r)})
+			return
+		}
+		subject, workspaceID, workID := strings.TrimSpace(r.Header.Get("X-Bear-Lore-Subject")), strings.TrimSpace(r.Header.Get("X-Bear-Lore-Workspace-Id")), r.PathValue("id")
+		var p struct {
+			Text     string `json:"text"`
+			Language string `json:"language"`
+		}
+		if subject == "" || !uuidPattern.MatchString(workspaceID) || !uuidPattern.MatchString(workID) || json.NewDecoder(http.MaxBytesReader(w, r.Body, 300000)).Decode(&p) != nil {
+			writeProblem(w, 400, problem{Title: "Invalid style review request", Status: 400, Code: "REVIEW_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		if len([]rune(p.Text)) > 60000 || strings.TrimSpace(p.Text) == "" {
+			writeProblem(w, 400, problem{Title: "Style review text must contain 1 to 60000 characters", Status: 400, Code: "REVIEW_REJECTED", CorrelationID: correlationID(r)})
+			return
+		}
+		role, ok := workspaceMemberRole(r.Context(), db, workspaceID, subject)
+		if !ok || !rbac.Allows(role, rbac.CapabilityContentRead) {
+			writeProblem(w, 403, problem{Title: "Review forbidden", Status: 403, Code: "REVIEW_FORBIDDEN", CorrelationID: correlationID(r)})
+			return
+		}
+		if _, allowed, err := loadAuthorizedWork(r.Context(), db, workID, workspaceID, subject, role, false); err != nil || !allowed {
+			writeProblem(w, 403, problem{Title: "Work forbidden", Status: 403, Code: "WORK_FORBIDDEN", CorrelationID: correlationID(r)})
+			return
+		}
+		lang := strings.TrimSpace(p.Language)
+		if lang == "" {
+			lang = "pt-BR"
+		}
+		var aiResult struct {
+			Model    string           `json:"model"`
+			Report   map[string]any   `json:"report"`
+			Patterns []map[string]any `json:"patterns"`
+			Findings []struct {
+				Paragraph int    `json:"paragraph"`
+				Excerpt   string `json:"excerpt"`
+				Problem   string `json:"problem"`
+				Diagnosis string `json:"diagnosis"`
+				Why       string `json:"why"`
+				Priority  string `json:"priority"`
+				Kind      string `json:"kind"`
+			} `json:"findings"`
+			Suggestions []struct {
+				Paragraph  int    `json:"paragraph"`
+				Excerpt    string `json:"excerpt"`
+				Problem    string `json:"problem"`
+				Diagnosis  string `json:"diagnosis"`
+				Why        string `json:"why"`
+				Strategy   string `json:"strategy"`
+				ProposalA  string `json:"proposalA"`
+				ProposalB  string `json:"proposalB"`
+				Priority   string `json:"priority"`
+				Confidence string `json:"confidence"`
+				Kind       string `json:"kind"`
+			} `json:"suggestions"`
+		}
+		if err := callAIEngineJSONWithTimeout(r.Context(), "/internal/review/style-check", map[string]any{"text": p.Text, "language": lang}, &aiResult, 570*time.Second); err != nil {
+			var upstream aiEngineResponseError
+			if errors.As(err, &upstream) {
+				status := upstream.StatusCode
+				if status < 400 || status > 599 {
+					status = 503
+				}
+				var envelope struct {
+					Detail string `json:"detail"`
+				}
+				title := "A análise de estilo não foi concluída. Verifique a configuração de Revisão assistida."
+				if json.Unmarshal(upstream.Body, &envelope) == nil && strings.TrimSpace(envelope.Detail) != "" {
+					title = strings.TrimSpace(envelope.Detail)
+				}
+				code := "AI_STYLE_REVIEW_UNAVAILABLE"
+				if status == 502 {
+					code = "AI_STYLE_REVIEW_INVALID_RESPONSE"
+				}
+				writeProblem(w, status, problem{Title: title, Status: status, Code: code, CorrelationID: correlationID(r)})
+				return
+			}
+			writeProblem(w, 503, problem{Title: "A análise de estilo não respondeu dentro do limite de tempo. Tente novamente com um capítulo menor ou outro modelo.", Status: 503, Code: "AI_STYLE_REVIEW_TIMEOUT", CorrelationID: correlationID(r)})
+			return
+		}
+		disabledRules := loadDisabledRules(r.Context(), db, subject, workID)
+		textUTF16 := utf16.Encode([]rune(p.Text))
+		paragraphs := strings.Split(p.Text, "\n\n")
+		matches := make([]reviewMatch, 0, len(aiResult.Findings)+len(aiResult.Suggestions))
+		suggestionKeys := make(map[string]bool, len(aiResult.Suggestions))
+		for _, suggestion := range aiResult.Suggestions {
+			excerpt := strings.TrimSpace(suggestion.Excerpt)
+			replacement := strings.TrimSpace(suggestion.ProposalA)
+			if replacement == "" {
+				replacement = strings.TrimSpace(suggestion.ProposalB)
+			}
+			if excerpt != "" && replacement != "" && suggestion.Paragraph > 0 {
+				suggestionKeys[itoa(suggestion.Paragraph)+"\x00"+excerpt] = true
+			}
+		}
+		for index, finding := range aiResult.Findings {
+			excerpt := strings.TrimSpace(finding.Excerpt)
+			if excerpt == "" || finding.Paragraph < 1 || finding.Paragraph > len(paragraphs) {
+				continue
+			}
+			if suggestionKeys[itoa(finding.Paragraph)+"\x00"+excerpt] {
+				continue
+			}
+			paragraphOffset := strings.Index(paragraphs[finding.Paragraph-1], excerpt)
+			if paragraphOffset < 0 {
+				continue
+			}
+			byteOffset := paragraphOffset
+			for paragraphIndex := 0; paragraphIndex < finding.Paragraph-1; paragraphIndex++ {
+				byteOffset += len(paragraphs[paragraphIndex]) + 2
+			}
+			offset := len(utf16.Encode([]rune(p.Text[:byteOffset])))
+			length := len(utf16.Encode([]rune(excerpt)))
+			kind := strings.ToLower(strings.TrimSpace(finding.Kind))
+			if kind == "" {
+				kind = "finding"
+			}
+			ruleID := "AI_STYLE:" + kind + "_finding"
+			if disabledRules[ruleID] {
+				continue
+			}
+			priority := strings.TrimSpace(finding.Priority)
+			message := strings.TrimSpace(finding.Problem)
+			if strings.TrimSpace(finding.Diagnosis) != "" {
+				message += " — " + strings.TrimSpace(finding.Diagnosis)
+			}
+			if strings.TrimSpace(finding.Why) != "" {
+				message += "\nPor que observar: " + strings.TrimSpace(finding.Why)
+			}
+			message += "\nPrioridade: " + priority
+			matches = append(matches, reviewMatch{
+				ID: "AI_STYLE:" + kind + ":finding:" + itoa(index) + ":" + itoa(offset), Message: message,
+				ShortMessage: "Achado de estilo", Offset: offset, Length: length,
+				MatchedText: sliceUTF16(textUTF16, offset, length), RuleID: ruleID,
+				RuleCategory: "Revisão assistida por IA", Category: "style", Paragraph: finding.Paragraph,
+			})
+		}
+		for index, suggestion := range aiResult.Suggestions {
+			excerpt := strings.TrimSpace(suggestion.Excerpt)
+			replacement := strings.TrimSpace(suggestion.ProposalA)
+			if replacement == "" {
+				replacement = strings.TrimSpace(suggestion.ProposalB)
+			}
+			kind := strings.ToLower(strings.TrimSpace(suggestion.Kind))
+			if kind == "" {
+				kind = "style"
+			}
+			ruleID := "AI_STYLE:" + kind
+			if excerpt == "" || replacement == "" || replacement == excerpt || strings.TrimSpace(suggestion.Diagnosis) == "" || suggestion.Paragraph < 1 || suggestion.Paragraph > len(paragraphs) || disabledRules[ruleID] {
+				continue
+			}
+			byteOffset := 0
+			for paragraphIndex := 0; paragraphIndex < suggestion.Paragraph-1; paragraphIndex++ {
+				byteOffset += len(paragraphs[paragraphIndex]) + 2
+			}
+			paragraphOffset := strings.Index(paragraphs[suggestion.Paragraph-1], excerpt)
+			if paragraphOffset < 0 {
+				continue
+			}
+			byteOffset += paragraphOffset
+			offset := len(utf16.Encode([]rune(p.Text[:byteOffset])))
+			length := len(utf16.Encode([]rune(excerpt)))
+			matched := sliceUTF16(textUTF16, offset, length)
+			matches = append(matches, reviewMatch{
+				ID:           "AI_STYLE:" + itoa(index) + ":" + itoa(offset),
+				Message:      strings.TrimSpace(suggestion.Problem) + " — " + strings.TrimSpace(suggestion.Diagnosis) + "\nPor que revisar: " + strings.TrimSpace(suggestion.Why) + "\nEstratégia: " + strings.TrimSpace(suggestion.Strategy) + "\nPrioridade: " + strings.TrimSpace(suggestion.Priority) + " · Confiança: " + strings.TrimSpace(suggestion.Confidence),
+				ShortMessage: "Sugestão de estilo",
+				Offset:       offset,
+				Length:       length,
+				MatchedText:  matched,
+				Replacements: reviewReplacementOptions(suggestion.ProposalA, suggestion.ProposalB),
+				RuleID:       ruleID,
+				RuleCategory: "Revisão assistida por IA",
+				Category:     "style",
+				Paragraph:    suggestion.Paragraph,
+			})
+		}
+		writeJSON(w, 200, map[string]any{"available": true, "language": lang, "model": aiResult.Model, "report": aiResult.Report, "patterns": aiResult.Patterns, "matches": matches})
 	})
 
 	// Personal dictionary
@@ -670,6 +855,17 @@ func classifyIssueType(issueType, catID string) string {
 		return "style"
 	}
 	return "grammar"
+}
+
+func reviewReplacementOptions(first, second string) []string {
+	options := make([]string, 0, 2)
+	for _, candidate := range []string{strings.TrimSpace(first), strings.TrimSpace(second)} {
+		if candidate == "" || (len(options) > 0 && options[0] == candidate) {
+			continue
+		}
+		options = append(options, candidate)
+	}
+	return options
 }
 
 func sliceUTF16(u []uint16, offset, length int) string {

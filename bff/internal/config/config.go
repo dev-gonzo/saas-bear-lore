@@ -18,6 +18,7 @@ type Config struct {
 	CoreClientID, CoreClientSecret         string
 	TechnicalTenantID                      string
 	RedisURL                               string
+	FrontendDistDir, StateDir              string
 	SessionTTL                             time.Duration
 	CookieSecure                           bool
 	RequestTimeout                         time.Duration
@@ -37,13 +38,13 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	secure, err := boolFromEnv("BFF_COOKIE_SECURE", true)
+	secure, err := boolFromEnv("BFF_COOKIE_SECURE", false)
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{Port: port, CoreAPIURL: value("BFF_CORE_API_URL", "http://core-api:8082"), AIEngineURL: value("BFF_AI_ENGINE_URL", "http://ai-engine:8000"), OIDCIssuerURL: value("BFF_OIDC_ISSUER_URL", "http://keycloak:8080/realms/bear-lore"), OIDCExternalIssuerURL: value("BFF_OIDC_EXTERNAL_ISSUER_URL", "http://localhost:8081/realms/bear-lore"), OIDCClientID: value("BFF_OIDC_CLIENT_ID", "bear-lore-bff"), OIDCClientSecret: strings.TrimSpace(os.Getenv("BFF_OIDC_CLIENT_SECRET")), CoreClientID: value("BFF_CORE_CLIENT_ID", "bear-lore-bff-internal"), CoreClientSecret: strings.TrimSpace(os.Getenv("BFF_CORE_CLIENT_SECRET")), TechnicalTenantID: value("BFF_TECHNICAL_TENANT_ID", "11111111-1111-4111-8111-111111111111"), RedisURL: strings.TrimSpace(os.Getenv("REDIS_URL")), SessionTTL: ttl, CookieSecure: secure, RequestTimeout: timeout, LogLevelText: value("BEAR_LORE_LOG_LEVEL", "info")}, nil
+	return Config{Port: port, CoreAPIURL: value("BFF_CORE_API_URL", "http://127.0.0.1:54641"), AIEngineURL: value("BFF_AI_ENGINE_URL", "http://127.0.0.1:54643"), OIDCIssuerURL: value("BFF_OIDC_ISSUER_URL", ""), OIDCExternalIssuerURL: value("BFF_OIDC_EXTERNAL_ISSUER_URL", ""), OIDCClientID: value("BFF_OIDC_CLIENT_ID", "bear-lore-bff"), OIDCClientSecret: strings.TrimSpace(os.Getenv("BFF_OIDC_CLIENT_SECRET")), CoreClientID: value("BFF_CORE_CLIENT_ID", "bear-lore-bff-internal"), CoreClientSecret: strings.TrimSpace(os.Getenv("BFF_CORE_CLIENT_SECRET")), TechnicalTenantID: value("BFF_TECHNICAL_TENANT_ID", "11111111-1111-4111-8111-111111111111"), RedisURL: strings.TrimSpace(os.Getenv("REDIS_URL")), FrontendDistDir: strings.TrimSpace(os.Getenv("BFF_FRONTEND_DIR")), StateDir: strings.TrimSpace(os.Getenv("BFF_STATE_DIR")), SessionTTL: ttl, CookieSecure: secure, RequestTimeout: timeout, LogLevelText: value("BEAR_LORE_LOG_LEVEL", "info")}, nil
 }
-func (c Config) HTTPAddress() string { return net.JoinHostPort("", strconv.Itoa(c.Port)) }
+func (c Config) HTTPAddress() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)) }
 func (c Config) LogLevel() slog.Level {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(c.LogLevelText)); err != nil {
@@ -63,7 +64,7 @@ func portFromEnv(name string, fallback int) (int, error) {
 		return fallback, nil
 	}
 	p, err := strconv.Atoi(v)
-	if err != nil || p < 1 || p > 65535 {
+	if err != nil || p < 0 || p > 65535 {
 		return 0, fmt.Errorf("%s must be a valid TCP port", name)
 	}
 	return p, nil

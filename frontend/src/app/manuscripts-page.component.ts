@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Editor, Extension, Mark, Node } from '@tiptap/core';
@@ -8,6 +8,7 @@ import Underline from '@tiptap/extension-underline';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
+import { firstValueFrom } from 'rxjs';
 import { AppStateService, ManuscriptOutline, SectionNode, Work } from './app-state.service';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from './draft-store';
 import {
@@ -23,9 +24,27 @@ import {
   clonePageLayout,
   validateLayoutMargins,
 } from './layout.service';
-import { DictionaryTerm, ManuscriptReviewJob, ReviewCategory, ReviewMatch, ReviewPreferences, ReviewService } from './review.service';
+import { DictionaryTerm, ManuscriptReviewJob, ReviewCategory, ReviewMatch, ReviewPreferences, ReviewService, StyleEditorialReport, StyleReviewPattern } from './review.service';
 
 const reviewPluginKey = new PluginKey<DecorationSet>('review-highlights');
+const sourceHighlightPluginKey = new PluginKey<DecorationSet>('source-highlight');
+
+const SourceHighlightExtension = Extension.create({
+  name: 'sourceHighlight',
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      key: sourceHighlightPluginKey,
+      state: {
+        init: () => DecorationSet.empty,
+        apply(tr, old) {
+          const next = tr.getMeta(sourceHighlightPluginKey) as DecorationSet | undefined;
+          return next ?? old.map(tr.mapping, tr.doc);
+        },
+      },
+      props: { decorations: (state) => sourceHighlightPluginKey.getState(state) },
+    })];
+  },
+});
 
 const ReviewHighlightExtension = Extension.create({
   name: 'reviewHighlights',
@@ -62,6 +81,46 @@ const DocLayoutAttrs = Extension.create({
           sectionLayout: { default: null },
           templateId: { default: null },
           templateName: { default: null },
+        },
+      },
+    ];
+  },
+});
+
+const OrderedListStyling = Extension.create({
+  name: 'orderedListStyling',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['orderedList'],
+        attributes: {
+          listStyleType: {
+            default: 'decimal',
+            parseHTML: (el) => el.getAttribute('data-list-style') || 'decimal',
+            renderHTML: (attrs) => ({ 'data-list-style': attrs['listStyleType'] || 'decimal' }),
+          },
+          separator: {
+            default: '.',
+            parseHTML: (el) => el.getAttribute('data-separator') || '.',
+            renderHTML: (attrs) => ({ 'data-separator': attrs['separator'] || '.' }),
+          },
+          start: {
+            default: 1,
+            parseHTML: (el) => {
+              const raw = el.getAttribute('start');
+              const n = raw ? Number.parseInt(raw, 10) : 1;
+              return Number.isFinite(n) && n >= 1 ? n : 1;
+            },
+            renderHTML: (attrs) => {
+              const start = Math.max(1, Number(attrs['start']) || 1);
+              const listType = attrs['listStyleType'] || 'decimal';
+              const sep = String(attrs['separator'] || '.').replace(/'/g, '');
+              return {
+                ...(start > 1 ? { start: String(start) } : {}),
+                style: `--bl-list-start: ${start}; --bl-list-type: ${listType}; --bl-list-sep: '${sep}';`,
+              };
+            },
+          },
         },
       },
     ];
@@ -250,6 +309,27 @@ const InlineTextStyleMark = Mark.create({
   },
 });
 
+const TextHighlightMark = Mark.create({
+  name: 'textHighlight',
+  addAttributes() {
+    return {
+      color: {
+        default: '#fff176',
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-highlight-color') || element.style.backgroundColor || '#fff176',
+        renderHTML: (attributes: { color?: string }) => attributes.color
+          ? { 'data-highlight-color': attributes.color, style: `background-color: ${attributes.color}` }
+          : {},
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'mark' }, { tag: 'span[data-highlight-color]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['mark', HTMLAttributes, 0];
+  },
+});
+
 const FootnoteNode = Node.create({
   name: 'footnote',
   group: 'inline',
@@ -396,6 +476,29 @@ interface FootnoteItem {
   text: string;
 }
 
+type AuthorReferenceType = 'CHARACTER' | 'REAL_PERSON' | 'PLACE' | 'OBJECT' | 'ORGANIZATION' | 'EVENT' | 'OTHER';
+interface AuthorReferenceItem {
+  id: string;
+  type: AuthorReferenceType;
+  title: string;
+  contentHtml: string;
+  contentText: string;
+  linkedEntityId: string;
+  linkedEntityName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+interface AuthorChapterNote {
+  id: string;
+  sectionId: string;
+  sectionTitle: string;
+  title: string;
+  contentHtml: string;
+  contentText: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface TypographyConfig {
   fontFamily: string;
   fontSizePt: number;
@@ -445,9 +548,16 @@ const DEFAULT_BOOK_TYPOGRAPHY: TypographyConfig = {
 type EditorCommandId =
   | 'bold' | 'italic' | 'underline' | 'save' | 'undo' | 'redo'
   | 'emdash' | 'lineBreak' | 'pageBreak' | 'paragraph'
-  | 'indentFirstLine' | 'noIndent' | 'footnote'
+  | 'indentFirstLine' | 'noIndent' | 'footnote' | 'bulletList' | 'orderedList'
   | 'heading1' | 'heading2' | 'heading3' | 'clearFormatting'
   | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignJustify';
+
+type TextCase = 'uppercase' | 'lowercase' | 'title';
+
+interface FormatPainterSnapshot {
+  marks: Array<{ name: string; attrs: Record<string, unknown> }>;
+  paragraphAttributes: Record<string, unknown>;
+}
 
 interface EditorCommand {
   id: EditorCommandId;
@@ -504,7 +614,7 @@ interface ImportPreviewResponse {
 
         @if (!state.activeWorkspaceId()) {
           <div class="dashboard-card empty-work">
-            <div>◈</div>
+            <div><span class="material-symbols-rounded" aria-hidden="true">public</span></div>
             <h3>Nenhum workspace ativo.</h3>
             <p>Crie ou selecione um workspace no menu lateral para gerenciar seus manuscritos.</p>
             <button class="btn btn-primary mt-3" type="button" (click)="state.workspaceModalOpen.set(true)">+ Criar workspace</button>
@@ -518,7 +628,7 @@ interface ImportPreviewResponse {
           </div>
         } @else if (works().length === 0) {
           <div class="dashboard-card empty-work">
-            <div>▤</div>
+            <div><span class="material-symbols-rounded" aria-hidden="true">description</span></div>
             <h3>Nenhum manuscrito neste workspace.</h3>
             <p>Crie seu primeiro manuscrito para começar a estruturar partes, capítulos e cenas.</p>
             <div class="dashboard-heading-actions justify-content-center mt-3">
@@ -545,10 +655,10 @@ interface ImportPreviewResponse {
                 <div class="work-card-actions">
                   <button class="btn btn-sm btn-primary" type="button" (click)="openWork(work.id)">Abrir</button>
                   <button class="btn btn-sm btn-outline-secondary work-card-icon-btn" type="button" aria-label="Duplicar" title="Duplicar manuscrito" (click)="openDuplicateWorkModal(work)">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
                   </button>
                   <button class="btn btn-sm btn-outline-danger work-card-icon-btn" type="button" aria-label="Apagar" title="Apagar manuscrito" (click)="openDeleteWorkModal(work)">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                    <span class="material-symbols-rounded" aria-hidden="true">delete</span>
                   </button>
                 </div>
               </article>
@@ -557,11 +667,11 @@ interface ImportPreviewResponse {
         }
       </section>
     } @else {
-      <section class="manuscript-studio" [class.context-hidden]="!contextPanelOpen()" [class.tree-hidden]="!treePanelOpen()" aria-label="Editor de manuscrito">
+      <section class="manuscript-studio" [class.context-hidden]="!contextPanelOpen()" [class.tree-hidden]="!treePanelOpen()" [class.context-expanded]="contextPanelExpanded()" aria-label="Editor de manuscrito">
         @if (treePanelOpen()) {
           <aside class="manuscript-tree" aria-label="Estrutura do manuscrito">
             <div class="tree-header">
-              <button class="tree-back-btn" type="button" (click)="backToList()">← Manuscritos</button>
+              <button class="tree-back-btn" type="button" (click)="backToList()"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span> Manuscritos</button>
               <p class="eyebrow">ESTRUTURA</p>
               <h2>
                 @if (editingWorkTitle()) {
@@ -605,28 +715,36 @@ interface ImportPreviewResponse {
                 @if (out.parts.length === 0 && out.chapters.length === 0) {
                   <p class="tree-empty">Nenhuma parte ou capítulo ainda. Crie uma parte ou capítulo para começar.</p>
                 }
-                @for (part of out.parts; track part.id) {
+                @for (part of out.parts; track part.id; let pIdx = $index; let pFirst = $first; let pLast = $last) {
                   <div class="tree-group">
-                    <div class="tree-row">
+                    <div class="tree-row tree-part-row">
                       <button type="button" class="tree-node tree-part" [class.selected]="selectedPartId() === part.id" (click)="selectPart(part)">
                         <span>{{ isCollapsed(part.id) ? '▸' : '▾' }} {{ part.title }}</span>
                       </button>
-                      <button type="button" class="tree-inline-add" [attr.aria-label]="'Adicionar capítulo em ' + part.title" title="Adicionar capítulo" (click)="openSectionModal('CHAPTER', part.id)">+</button>
+                      <div class="tree-row-actions">
+                        <button type="button" class="tree-inline-action" [disabled]="pFirst || reorderingSection()" [attr.aria-label]="'Mover ' + part.title + ' para cima'" title="Mover parte para cima" (click)="movePart(part, -1); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">expand_less</span></button>
+                        <button type="button" class="tree-inline-action" [disabled]="pLast || reorderingSection()" [attr.aria-label]="'Mover ' + part.title + ' para baixo'" title="Mover parte para baixo" (click)="movePart(part, 1); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                        <button type="button" class="tree-inline-add" [attr.aria-label]="'Adicionar capítulo em ' + part.title" title="Adicionar capítulo" (click)="openSectionModal('CHAPTER', part.id)">+</button>
+                        <button type="button" class="tree-inline-delete" [attr.aria-label]="'Remover separador ' + part.title" title="Remover separador de parte (mantém capítulos)" (click)="openRemovePartModal(part); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">link_off</span></button>
+                      </div>
                     </div>
                     @if (!isCollapsed(part.id)) {
                       <div class="tree-children">
                         @if (!part.children || part.children.length === 0) {
                           <p class="tree-empty-sub">Nenhum capítulo nesta parte.</p>
                         } @else {
-                          @for (chapter of part.children; track chapter.id) {
+                          @for (chapter of part.children; track chapter.id; let cFirst = $first; let cLast = $last) {
                             <div class="tree-row tree-chapter-row">
                               <button type="button" class="tree-node tree-chapter" [class.selected]="selectedChapter()?.id === chapter.id" (click)="selectChapter(chapter, part)">
-                                <svg class="tree-chapter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                                <span class="material-symbols-rounded tree-chapter-icon" aria-hidden="true">description</span>
                                 <span>{{ chapter.title }}</span>
                               </button>
-                              <button type="button" class="tree-inline-delete" [attr.aria-label]="'Excluir ' + chapter.title" title="Excluir capítulo" (click)="openDeleteChapterModal(chapter); $event.stopPropagation()">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-                              </button>
+                              <div class="tree-row-actions">
+                                <button type="button" class="tree-inline-action" [disabled]="cFirst || reorderingSection()" [attr.aria-label]="'Mover ' + chapter.title + ' para cima'" title="Mover capítulo para cima" (click)="moveChapter(chapter, part, -1); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">expand_less</span></button>
+                                <button type="button" class="tree-inline-action" [disabled]="cLast || reorderingSection()" [attr.aria-label]="'Mover ' + chapter.title + ' para baixo'" title="Mover capítulo para baixo" (click)="moveChapter(chapter, part, 1); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                                <button type="button" class="tree-inline-action" [disabled]="reorderingSection()" [attr.aria-label]="'Mover ' + chapter.title + ' para outra parte'" title="Mover capítulo para outra parte" (click)="openMoveChapterModal(chapter, part); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">swap_horiz</span></button>
+                                <button type="button" class="tree-inline-delete" [attr.aria-label]="'Excluir ' + chapter.title" title="Excluir capítulo" (click)="openDeleteChapterModal(chapter); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button>
+                              </div>
                             </div>
                           }
                         }
@@ -634,16 +752,19 @@ interface ImportPreviewResponse {
                     }
                   </div>
                 }
-                @for (chapter of out.chapters; track chapter.id) {
+                @for (chapter of out.chapters; track chapter.id; let rFirst = $first; let rLast = $last) {
                   <div class="tree-group">
                     <div class="tree-row tree-chapter-row">
                       <button type="button" class="tree-node tree-chapter" [class.selected]="selectedChapter()?.id === chapter.id" (click)="selectChapter(chapter, null)">
-                        <svg class="tree-chapter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        <span class="material-symbols-rounded tree-chapter-icon" aria-hidden="true">description</span>
                         <span>{{ chapter.title }}</span>
                       </button>
-                      <button type="button" class="tree-inline-delete" [attr.aria-label]="'Excluir ' + chapter.title" title="Excluir capítulo" (click)="openDeleteChapterModal(chapter); $event.stopPropagation()">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-                      </button>
+                      <div class="tree-row-actions">
+                        <button type="button" class="tree-inline-action" [disabled]="rFirst || reorderingSection()" [attr.aria-label]="'Mover ' + chapter.title + ' para cima'" title="Mover capítulo para cima" (click)="moveChapter(chapter, null, -1); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">expand_less</span></button>
+                        <button type="button" class="tree-inline-action" [disabled]="rLast || reorderingSection()" [attr.aria-label]="'Mover ' + chapter.title + ' para baixo'" title="Mover capítulo para baixo" (click)="moveChapter(chapter, null, 1); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                        <button type="button" class="tree-inline-action" [disabled]="reorderingSection()" [attr.aria-label]="'Mover ' + chapter.title + ' para outra parte'" title="Mover capítulo para uma parte" (click)="openMoveChapterModal(chapter, null); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">swap_horiz</span></button>
+                        <button type="button" class="tree-inline-delete" [attr.aria-label]="'Excluir ' + chapter.title" title="Excluir capítulo" (click)="openDeleteChapterModal(chapter); $event.stopPropagation()"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button>
+                      </div>
                     </div>
                   </div>
                 }
@@ -661,10 +782,10 @@ interface ImportPreviewResponse {
                   @if (orderedChapters().length > 1) {
                     <div class="chapter-nav-group" role="group" aria-label="Navegação entre capítulos">
                       <button type="button" class="chapter-nav-btn" aria-label="Capítulo anterior" title="Capítulo anterior" [disabled]="!prevChapter()" (click)="goToPrevChapter()">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
                       </button>
                       <button type="button" class="chapter-nav-btn" aria-label="Próximo capítulo" title="Próximo capítulo" [disabled]="!nextChapter()" (click)="goToNextChapter()">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
                       </button>
                     </div>
                   }
@@ -691,23 +812,27 @@ interface ImportPreviewResponse {
                   <h2>Selecione ou crie um capítulo</h2>
                 }
               </div>
-              <p>{{ selectedChapter() ? 'Rascunho em andamento' : 'Escolha um capítulo na árvore estrutural para editar' }}</p>
+              @if (!selectedChapter()) { <p>Escolha um capítulo na árvore estrutural para editar</p> }
             </div>
             <div class="editor-heading-actions">
-              <span class="save-indicator" data-testid="save-status">● {{ saveStatus() }}</span>
+              <span class="save-indicator" [class.save-draft]="saveStatus() === 'Rascunho'" [class.save-saving]="saveStatus() === 'Salvando...'" [class.save-error]="saveStatus() === 'Falha ao salvar'" data-testid="save-status">● {{ saveStatus() }}</span>
+              <button class="btn btn-sm btn-outline-secondary icon-btn autosave-toggle" [class.active]="autosaveEnabled()" type="button" [attr.aria-pressed]="autosaveEnabled()" [attr.aria-label]="autosaveEnabled() ? 'Auto-save: Ativado (clique para desativar)' : 'Auto-save: Desativado (clique para ativar)'" [title]="autosaveEnabled() ? 'Auto-save: Ativado' : 'Auto-save: Desativado'" (click)="toggleAutosave()">
+                <span class="material-symbols-rounded" aria-hidden="true">{{ autosaveEnabled() ? 'toggle_on' : 'toggle_off' }}</span>
+              </button>
               <button class="btn btn-sm btn-primary save-btn" type="button" [disabled]="!selectedChapter()" (click)="runCommand('save')">
-                <svg class="save-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                <span class="material-symbols-rounded" aria-hidden="true">save</span>
                 <span>Salvar</span>
               </button>
               <button class="btn btn-sm btn-outline-secondary export-btn" type="button" [disabled]="!manuscriptId()" aria-label="Exportar manuscrito" title="Exportar manuscrito" (click)="openExportModal()">
-                <svg class="export-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span class="material-symbols-rounded" aria-hidden="true">file_upload</span>
                 <span>Exportar</span>
               </button>
-              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" aria-label="Configurações de página" title="Configurações de página e margens" (click)="openPageSettingsModal('margins')">⚙</button>
-              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="treePanelOpen()" [attr.aria-pressed]="treePanelOpen()" [attr.aria-label]="treePanelOpen() ? 'Ocultar estrutura' : 'Estrutura'" [title]="treePanelOpen() ? 'Ocultar estrutura' : 'Mostrar estrutura'" (click)="treePanelOpen.set(!treePanelOpen())">◧</button>
-              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="contextPanelOpen()" [attr.aria-pressed]="contextPanelOpen()" [attr.aria-label]="contextPanelOpen() ? 'Ocultar painel contextual' : 'Painel contextual'" [title]="contextPanelOpen() ? 'Ocultar painel contextual' : 'Mostrar painel contextual'" (click)="contextPanelOpen.set(!contextPanelOpen())">◫</button>
-              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" aria-label="Atalhos" title="Atalhos de teclado" (click)="shortcutsOpen.set(true)">⌨</button>
-              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="state.focusMode()" [attr.aria-pressed]="state.focusMode()" [attr.aria-label]="state.focusMode() ? 'Sair do modo foco' : 'Modo foco'" [title]="state.focusMode() ? 'Sair do modo foco' : 'Modo foco'" (click)="toggleFocusMode()">⛶</button>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="compactToolbarMode()" [attr.aria-pressed]="compactToolbarMode()" [attr.aria-label]="compactToolbarMode() ? 'Expandir barra de formatação' : 'Compactar barra de formatação'" [title]="compactToolbarMode() ? 'Expandir barra de formatação' : 'Compactar barra de formatação'" (click)="toggleCompactToolbarMode()"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" aria-label="Configurações de página" title="Configurações de página e margens" (click)="openPageSettingsModal('margins')"><span class="material-symbols-rounded" aria-hidden="true">settings</span></button>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="treePanelOpen()" [attr.aria-pressed]="treePanelOpen()" [attr.aria-label]="treePanelOpen() ? 'Ocultar estrutura' : 'Estrutura'" [title]="treePanelOpen() ? 'Ocultar estrutura' : 'Mostrar estrutura'" (click)="toggleTreePanel()"><span class="material-symbols-rounded" aria-hidden="true">{{ treePanelOpen() ? 'left_panel_close' : 'left_panel_open' }}</span></button>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="contextPanelOpen()" [attr.aria-pressed]="contextPanelOpen()" [attr.aria-label]="contextPanelOpen() ? 'Ocultar painel contextual' : 'Painel contextual'" [title]="contextPanelOpen() ? 'Ocultar painel contextual' : 'Mostrar painel contextual'" (click)="contextPanelOpen.set(!contextPanelOpen())"><span class="material-symbols-rounded" aria-hidden="true">{{ contextPanelOpen() ? 'right_panel_close' : 'right_panel_open' }}</span></button>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" aria-label="Atalhos" title="Atalhos de teclado" (click)="shortcutsOpen.set(true)"><span class="material-symbols-rounded" aria-hidden="true">keyboard</span></button>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="state.focusMode()" [attr.aria-pressed]="state.focusMode()" [attr.aria-label]="state.focusMode() ? 'Sair do modo foco' : 'Modo foco'" [title]="state.focusMode() ? 'Sair do modo foco' : 'Modo foco'" (click)="toggleFocusMode()"><span class="material-symbols-rounded" aria-hidden="true">{{ state.focusMode() ? 'close_fullscreen' : 'open_in_full' }}</span></button>
             </div>
           </header>
 
@@ -715,101 +840,122 @@ interface ImportPreviewResponse {
             <p class="editor-notice" data-testid="draft-recovered">{{ recoveredDraftNotice() }}</p>
           }
 
-          <div class="editor-toolbar" role="toolbar" aria-label="Ferramentas de formatação">
-            <div class="toolbar-group" role="group" aria-label="Estilos e formatação básica">
-              <select class="style-select" aria-label="Estilo literário" title="Estilo literário" [value]="activeLiteraryStyle()" (change)="applyLiteraryStyle($any($event.target).value)">
-                <option value="body">Corpo do texto</option>
-                <option value="first-paragraph">Primeiro parágrafo</option>
-                <option value="subtitle">Subtítulo</option>
-                <option value="heading1">Título 1</option>
-                <option value="heading2">Título 2</option>
-                <option value="heading3">Título 3</option>
-                <option value="epigraph">Epígrafe</option>
-                <option value="quote">Citação</option>
-                <option value="letter">Carta</option>
-                <option value="poem">Poema</option>
-                @if (reusableStyles().length > 0) {
-                  <optgroup label="Estilos personalizados">
-                    @for (st of reusableStyles(); track st.id) {
-                      <option [value]="'custom:' + st.id">{{ st.name }}</option>
-                    }
-                  </optgroup>
+          <div #editorToolbar class="editor-toolbar" [class.compact-toolbar]="compactToolbarMode()" role="toolbar" aria-label="Ferramentas de formatação" (document:click)="closeToolbarMenusOnOutsideClick($event)">
+            <div id="toolbar-clipboard-group" class="toolbar-group toolbar-clipboard-group" [class.compact-open]="compactToolbarGroup() === 'clipboard'" role="group" aria-label="Edição e área de transferência">
+              <button type="button" class="toolbar-group-toggle" aria-controls="toolbar-clipboard-group" [attr.aria-expanded]="compactToolbarGroup() === 'clipboard'" (click)="toggleCompactToolbarGroup('clipboard', $event)"><span class="material-symbols-rounded" aria-hidden="true">content_paste</span><span>Edição</span><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+              <div class="toolbar-group-content" [style.left.px]="compactToolbarGroup() === 'clipboard' ? compactToolbarPosition().left : null" [style.top.px]="compactToolbarGroup() === 'clipboard' ? compactToolbarPosition().top : null" [style.max-width.px]="compactToolbarGroup() === 'clipboard' ? compactToolbarPosition().maxWidth : null" [style.max-height.px]="compactToolbarGroup() === 'clipboard' ? compactToolbarPosition().maxHeight : null">
+              <div class="clipboard-paste-column">
+                <div class="clipboard-paste-split">
+                  <button type="button" class="clipboard-paste" aria-label="Colar" title="Colar mantendo a formatação de origem (Ctrl+V)" (click)="pasteFromClipboard('source')"><span class="material-symbols-rounded" aria-hidden="true">content_paste</span><span>Colar</span></button>
+                  <button type="button" class="clipboard-paste-options" aria-haspopup="menu" [attr.aria-expanded]="pasteMenuOpen()" aria-label="Opções de colagem" title="Opções de colagem" (click)="toggleToolbarPopup('paste', $event)"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                  @if (pasteMenuOpen()) {
+                    <div class="clipboard-paste-menu toolbar-palette-menu review-menu shadow" role="menu" aria-label="Opções de colagem" [style.left.px]="toolbarPopupPosition().left" [style.top.px]="toolbarPopupPosition().top" [style.max-height.px]="toolbarPopupPosition().maxHeight">
+                      <button type="button" role="menuitem" (click)="pasteMenuOpen.set(false); pasteFromClipboard('source')"><span class="material-symbols-rounded" aria-hidden="true">content_paste</span><span><strong>Manter formatação original</strong><small>Preserva o estilo do texto copiado.</small></span></button>
+                      <button type="button" role="menuitem" (click)="pasteMenuOpen.set(false); pasteFromClipboard('merge')"><span class="material-symbols-rounded" aria-hidden="true">format_align_left</span><span><strong>Combinar formatação</strong><small>Usa a fonte e o estilo do manuscrito.</small></span></button>
+                      <button type="button" role="menuitem" (click)="pasteMenuOpen.set(false); pastePlainText()"><span class="material-symbols-rounded" aria-hidden="true">format_clear</span><span><strong>Manter somente texto</strong><small>Remove a formatação de origem.</small></span></button>
+                    </div>
+                  }
+                </div>
+                <div class="clipboard-history-row" role="group" aria-label="Histórico de edição">
+                  @for (command of historyCommands; track command.id) { <button type="button" class="clipboard-history" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" (click)="runCommand(command.id)"><span class="material-symbols-rounded" aria-hidden="true">{{ command.icon }}</span></button> }
+                </div>
+              </div>
+              <div class="clipboard-actions-column">
+                <button type="button" class="clipboard-cut" aria-label="Recortar seleção" title="Recortar (Ctrl+X)" (click)="cutSelection()"><span class="material-symbols-rounded" aria-hidden="true">content_cut</span></button>
+                <button type="button" class="clipboard-copy" aria-label="Copiar seleção" title="Copiar (Ctrl+C)" (click)="copySelection()"><span class="material-symbols-rounded" aria-hidden="true">content_copy</span></button>
+                <button type="button" class="clipboard-painter" [class.active]="formatPainterArmed()" [attr.aria-pressed]="formatPainterArmed()" aria-label="Pincel de formatação" title="Pincel de formatação: copiar Ctrl+Alt+C, aplicar Ctrl+Alt+V; Esc cancela" (click)="toggleFormatPainter()"><span class="material-symbols-rounded" aria-hidden="true">brush</span></button>
+              </div>
+              </div>
+            </div>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div id="toolbar-font-group" class="toolbar-group toolbar-font-group" [class.compact-open]="compactToolbarGroup() === 'font'" role="group" aria-label="Fonte e caracteres">
+              <button type="button" class="toolbar-group-toggle" aria-controls="toolbar-font-group" [attr.aria-expanded]="compactToolbarGroup() === 'font'" (click)="toggleCompactToolbarGroup('font', $event)"><span class="material-symbols-rounded" aria-hidden="true">text_fields</span><span>Fonte</span><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+              <div class="toolbar-group-content" [style.left.px]="compactToolbarGroup() === 'font' ? compactToolbarPosition().left : null" [style.top.px]="compactToolbarGroup() === 'font' ? compactToolbarPosition().top : null" [style.max-width.px]="compactToolbarGroup() === 'font' ? compactToolbarPosition().maxWidth : null" [style.max-height.px]="compactToolbarGroup() === 'font' ? compactToolbarPosition().maxHeight : null">
+              <div class="toolbar-font-row">
+                <select class="toolbar-select toolbar-font-select" aria-label="Fonte do texto" title="Fonte do texto selecionado" [value]="activeInlineFontFamily()" (change)="applyInlineFontFamily($any($event.target).value)">
+                  <option value="" disabled>Fonte do texto</option>
+                  @for (font of bookFontOptions; track font.value) { <option [value]="font.value">{{ font.label.split(' — ')[0] }}</option> }
+                </select>
+                <select class="toolbar-select toolbar-size-select" aria-label="Tamanho da fonte" title="Tamanho da fonte (pt)" [value]="activeInlineFontSizePt()" (change)="applyInlineFontSize($any($event.target).value)">
+                  <option value="" disabled>Tamanho da fonte</option>
+                  @for (sz of toolbarFontSizes; track sz) { <option [value]="sz">{{ sz }} pt</option> }
+                </select>
+              </div>
+                <div class="toolbar-font-row toolbar-color-row">
+                <div class="toolbar-color-split">
+                  <button type="button" class="toolbar-color-apply" aria-label="Aplicar cor atual do texto" title="Aplicar cor atual do texto" (click)="applyCurrentTextColor()"><span class="material-symbols-rounded" aria-hidden="true">text_fields</span><span class="toolbar-color-bar" [style.background]="activeInlineColor()"></span></button>
+                  <button type="button" class="toolbar-color-caret" aria-haspopup="menu" [attr.aria-expanded]="textColorMenuOpen()" aria-label="Escolher cor do texto" title="Escolher cor do texto" (click)="toggleToolbarPopup('text', $event)"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                  @if (textColorMenuOpen()) {
+                    <div class="toolbar-palette-menu review-menu shadow" role="menu" aria-label="Paleta de cor do texto" [style.left.px]="toolbarPopupPosition().left" [style.top.px]="toolbarPopupPosition().top" [style.max-height.px]="toolbarPopupPosition().maxHeight">
+                      <span class="toolbar-palette-title">Cores do tema</span>
+                      <div class="toolbar-color-swatches">@for (color of toolbarColorPalette; track color) { <button type="button" role="menuitem" [style.background]="color" [attr.aria-label]="'Aplicar cor ' + color" [title]="color" (click)="applyInlineTextColor(color); textColorMenuOpen.set(false)"></button> }</div>
+                      <label class="toolbar-custom-color"><span class="material-symbols-rounded" aria-hidden="true">colorize</span> Mais cores<input type="color" [value]="activeInlineColor()" aria-label="Escolher outra cor para o texto" (input)="applyInlineTextColor($any($event.target).value)" (change)="textColorMenuOpen.set(false)" /></label>
+                    </div>
+                  }
+                </div>
+                <div class="toolbar-color-split">
+                  <button type="button" class="toolbar-color-apply" [class.active]="isHighlightActive()" aria-label="Aplicar marca-texto na seleção" title="Aplicar marca-texto na seleção" (click)="applyCurrentHighlight()"><span class="material-symbols-rounded" aria-hidden="true">ink_highlighter</span><span class="toolbar-color-bar" [style.background]="highlightColor()"></span></button>
+                  <button type="button" class="toolbar-color-caret" aria-haspopup="menu" [attr.aria-expanded]="highlightColorMenuOpen()" aria-label="Escolher cor do marca-texto" title="Escolher cor do marca-texto" (click)="toggleToolbarPopup('highlight', $event)"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                  @if (highlightColorMenuOpen()) {
+                    <div class="toolbar-palette-menu review-menu shadow" role="menu" aria-label="Paleta do marca-texto" [style.left.px]="toolbarPopupPosition().left" [style.top.px]="toolbarPopupPosition().top" [style.max-height.px]="toolbarPopupPosition().maxHeight">
+                      <span class="toolbar-palette-title">Cores do marca-texto</span>
+                      <div class="toolbar-color-swatches">@for (color of highlightPalette; track color) { <button type="button" role="menuitem" [style.background]="color" [attr.aria-label]="'Aplicar marca-texto ' + color" [title]="color" (click)="setHighlightColor(color); applyHighlightToSelection(); highlightColorMenuOpen.set(false)"></button> }</div>
+                      <label class="toolbar-custom-color"><span class="material-symbols-rounded" aria-hidden="true">colorize</span> Mais cores<input type="color" [value]="highlightColor()" aria-label="Escolher outra cor para o marca-texto" (input)="setHighlightColor($any($event.target).value); applyHighlightToSelection()" (change)="highlightColorMenuOpen.set(false)" /></label>
+                    </div>
+                  }
+                </div>
+                <div class="toolbar-case-split">
+                  <button type="button" class="toolbar-case-button" aria-label="Alternar maiúsculas e minúsculas" title="Alternar maiúsculas e minúsculas (Shift+F3)" (click)="changeTextCaseWithShortcut()"><span class="toolbar-case-glyph" aria-hidden="true"><span>T</span><small>t</small></span></button>
+                  <button type="button" class="toolbar-color-caret" [class.active]="caseMenuOpen()" [attr.aria-expanded]="caseMenuOpen()" aria-haspopup="menu" aria-label="Mais opções de maiúsculas e minúsculas" title="Mais opções de maiúsculas e minúsculas" (click)="toggleToolbarPopup('case', $event)"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                  @if (caseMenuOpen()) {
+                    <div class="toolbar-case-menu toolbar-palette-menu review-menu shadow" role="menu" aria-label="Maiúsculas e minúsculas" [style.left.px]="toolbarPopupPosition().left" [style.top.px]="toolbarPopupPosition().top" [style.max-height.px]="toolbarPopupPosition().maxHeight">
+                      <button type="button" role="menuitem" (click)="applyTextCase('uppercase'); caseMenuOpen.set(false)">MAIÚSCULAS</button>
+                      <button type="button" role="menuitem" (click)="applyTextCase('lowercase'); caseMenuOpen.set(false)">minúsculas</button>
+                      <button type="button" role="menuitem" (click)="applyTextCase('title'); caseMenuOpen.set(false)">Iniciais maiúsculas</button>
+                    </div>
+                  }
+                </div>
+                <button type="button" class="clear-inline-format-button" aria-label="Remover formatação de caracteres" title="Remover formatação de caracteres" (click)="runCommand('clearFormatting')"><span class="material-symbols-rounded" aria-hidden="true">format_clear</span></button>
+              </div>
+              <div class="toolbar-font-row toolbar-inline-row" aria-label="Formatação básica">
+                @for (command of inlineCommands; track command.id) {
+                  <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)"><span class="material-symbols-rounded" aria-hidden="true">{{ command.icon }}</span></button>
                 }
-              </select>
-              <span class="toolbar-divider" aria-hidden="true"></span>
-              <select class="toolbar-select toolbar-font-select" aria-label="Fonte do texto" title="Fonte do texto selecionado" [value]="activeInlineFontFamily()" (change)="applyInlineFontFamily($any($event.target).value)">
-                @for (font of bookFontOptions; track font.value) {
-                  <option [value]="font.value">{{ font.label.split(' — ')[0] }}</option>
+              </div>
+              </div>
+            </div>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div id="toolbar-paragraph-group" class="toolbar-group toolbar-paragraph-group" [class.compact-open]="compactToolbarGroup() === 'paragraph'" role="group" aria-label="Estilos e parágrafo">
+              <button type="button" class="toolbar-group-toggle" aria-controls="toolbar-paragraph-group" [attr.aria-expanded]="compactToolbarGroup() === 'paragraph'" (click)="toggleCompactToolbarGroup('paragraph', $event)"><span class="material-symbols-rounded" aria-hidden="true">format_paragraph</span><span>Parágrafo</span><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+              <div class="toolbar-group-content" [style.left.px]="compactToolbarGroup() === 'paragraph' ? compactToolbarPosition().left : null" [style.top.px]="compactToolbarGroup() === 'paragraph' ? compactToolbarPosition().top : null" [style.max-width.px]="compactToolbarGroup() === 'paragraph' ? compactToolbarPosition().maxWidth : null" [style.max-height.px]="compactToolbarGroup() === 'paragraph' ? compactToolbarPosition().maxHeight : null">
+              <div class="toolbar-paragraph-row">
+                <select class="toolbar-select style-select" aria-label="Estilo literário" title="Estilo literário" [value]="activeLiteraryStyle()" (change)="applyLiteraryStyle($any($event.target).value)">
+                  <option value="" disabled>Estilo do parágrafo</option>
+                  <option value="body">Corpo do texto</option><option value="first-paragraph">Primeiro parágrafo</option><option value="subtitle">Subtítulo</option><option value="heading1">Título 1</option><option value="heading2">Título 2</option><option value="heading3">Título 3</option><option value="epigraph">Epígrafe</option><option value="quote">Citação</option><option value="letter">Carta</option><option value="poem">Poema</option>
+                  @if (reusableStyles().length > 0) { <optgroup label="Estilos personalizados">@for (st of reusableStyles(); track st.id) { <option [value]="'custom:' + st.id">{{ st.name }}</option> }</optgroup> }
+                </select>
+              </div>
+              <div class="toolbar-paragraph-row toolbar-structure-row">
+                @for (command of structureCommands; track command.id) {
+                  <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)"><span class="material-symbols-rounded" aria-hidden="true">{{ command.icon }}</span>@if (command.id === 'heading1') {<small>1</small>} @if (command.id === 'heading2') {<small>2</small>} @if (command.id === 'heading3') {<small>3</small>}</button>
                 }
-              </select>
-              <select class="toolbar-select toolbar-size-select" aria-label="Tamanho da fonte" title="Tamanho da fonte (pt)" [value]="activeInlineFontSizePt()" (change)="applyInlineFontSize($any($event.target).value)">
-                @for (sz of toolbarFontSizes; track sz) {
-                  <option [value]="sz">{{ sz }} pt</option>
+              </div>
+              <div class="toolbar-paragraph-row toolbar-paragraph-detail-row">
+                @for (command of alignCommands; track command.id) {
+                  <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)"><span class="material-symbols-rounded" aria-hidden="true">{{ command.icon }}</span></button>
                 }
-              </select>
-              <label class="toolbar-color-btn" title="Cor do texto selecionado" aria-label="Cor do texto">
-                <span>A</span>
-                <span class="toolbar-color-bar" [style.background]="activeInlineColor()"></span>
-                <input type="color" aria-label="Selecionar cor do texto" [value]="activeInlineColor()" (input)="applyInlineTextColor($any($event.target).value)" />
-              </label>
+              </div>
+              </div>
             </div>
             <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group" role="group" aria-label="Formatação básica">
-              @for (command of inlineCommands; track command.id) {
-                <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)">{{ command.icon }}</button>
-              }
-            </div>
-            <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group" role="group" aria-label="Parágrafo, títulos e recuo">
-              @for (command of structureCommands; track command.id) {
-                <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)">{{ command.icon }}</button>
-              }
-              <select class="toolbar-select toolbar-spacing-select" aria-label="Entrelinha do parágrafo" title="Entrelinha do parágrafo" [value]="activeParagraphLineHeight()" (change)="applyParagraphLineHeight($any($event.target).value)">
-                @for (lh of toolbarLineHeights; track lh) {
-                  <option [value]="lh">↕ {{ lh }}</option>
-                }
-              </select>
-              <select class="toolbar-select toolbar-spacing-select" aria-label="Espaço após parágrafo" title="Espaço após o parágrafo (pt)" [value]="activeParagraphGapRem()" (change)="applyParagraphSpacingGap($any($event.target).value)">
-                @for (gap of toolbarParagraphGaps; track gap) {
-                  <option [value]="gap">¶ {{ gap }} pt</option>
-                }
-              </select>
-            </div>
-            <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group" role="group" aria-label="Alinhamento">
-              @for (command of alignCommands; track command.id) {
-                <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)">{{ command.icon }}</button>
-              }
-            </div>
-            <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group" role="group" aria-label="Alinhamento vertical">
-              <button type="button" aria-label="Alinhar conteúdo no topo" title="Alinhamento vertical: Superior" [class.active]="activeVerticalAlignment() === 'top'" (click)="applyVerticalAlignment('top')">⤒</button>
-              <button type="button" aria-label="Centralizar conteúdo verticalmente" title="Alinhamento vertical: Centralizado" [class.active]="activeVerticalAlignment() === 'center'" (click)="applyVerticalAlignment('center')">↕</button>
-              <button type="button" aria-label="Alinhar conteúdo na base" title="Alinhamento vertical: Inferior" [class.active]="activeVerticalAlignment() === 'bottom'" (click)="applyVerticalAlignment('bottom')">⤓</button>
-              <button type="button" aria-label="Justificar conteúdo verticalmente" title="Alinhamento vertical: Justificado" [class.active]="activeVerticalAlignment() === 'justify'" (click)="applyVerticalAlignment('justify')">⇳</button>
-            </div>
-            <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group" role="group" aria-label="Inserção e limpeza">
-              @for (command of insertCommands; track command.id) {
-                <button type="button" [attr.data-testid]="command.id === 'emdash' ? 'insert-emdash-btn' : null" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)">{{ command.icon }}</button>
-              }
-              <button type="button" aria-label="Colar sem formatação" title="Colar sem formatação (Ctrl+Shift+V)" (click)="pastePlainText()">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-              </button>
-              <button type="button" aria-label="Mostrar marcas de parágrafo e quebra de linha" title="Mostrar/ocultar marcas de parágrafo e quebra de linha (Ctrl+*)" [class.active]="showFormattingMarks()" (click)="toggleFormattingMarks()">¶</button>
-              <button type="button" aria-label="Mostrar marcações de quebra de página" title="Mostrar/ocultar marcações de quebra de página" [class.active]="showBreakMarkers()" (click)="toggleBreakMarkers()">⊟</button>
-            </div>
-            <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group" role="group" aria-label="Histórico">
-              @for (command of historyCommands; track command.id) {
-                <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)">{{ command.icon }}</button>
-              }
-            </div>
-            <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group review-toolbar-group" role="group" aria-label="Layout e modelos de página">
-              <button type="button" [class.active]="layoutMenuOpen() || pageSettingsModalOpen()" aria-label="Layout" title="Layout, modelos, margens e quebras" (click)="toggleLayoutMenu($event)">Layout ▾</button>
+            <div id="toolbar-layout-group" class="toolbar-group toolbar-layout-group" [class.compact-open]="compactToolbarGroup() === 'layout'" role="group" aria-label="Layout e quebras de página">
+              <button type="button" class="toolbar-group-toggle" aria-controls="toolbar-layout-group" [attr.aria-expanded]="compactToolbarGroup() === 'layout'" (click)="toggleCompactToolbarGroup('layout', $event)"><span class="material-symbols-rounded" aria-hidden="true">description</span><span>Layout</span><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+              <div class="toolbar-group-content" [style.left.px]="compactToolbarGroup() === 'layout' ? compactToolbarPosition().left : null" [style.top.px]="compactToolbarGroup() === 'layout' ? compactToolbarPosition().top : null" [style.max-width.px]="compactToolbarGroup() === 'layout' ? compactToolbarPosition().maxWidth : null" [style.max-height.px]="compactToolbarGroup() === 'layout' ? compactToolbarPosition().maxHeight : null">
+              <div class="toolbar-layout-menu-wrap review-toolbar-group">
+              <button type="button" class="toolbar-menu-select" [class.active]="layoutMenuOpen() || pageSettingsModalOpen()" aria-label="Layout" title="Layout, modelos, margens e quebras" (click)="toggleLayoutMenu($event)">Layout <span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
               @if (layoutMenuOpen()) {
                 <div class="review-menu layout-menu shadow" role="menu" aria-label="Opções de layout" [style.left.px]="layoutMenuPos().left" [style.top.px]="layoutMenuPos().top" [style.max-height.px]="layoutMenuPos().maxHeight">
+                  <div class="layout-menu-label">Página e estrutura</div>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); openPageSettingsModal('layout')">Configurar página e layout...</button>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); openPageSettingsModal('templates')">Modelos editoriais...</button>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); openPageSettingsModal('opening')">Abertura de capítulos...</button>
@@ -823,7 +969,8 @@ interface ImportPreviewResponse {
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); applyVerticalAlignment('bottom')">Inferior</button>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); applyVerticalAlignment('justify')">Justificado</button>
                   <hr />
-                  <div class="layout-menu-label">Quebras</div>
+                  <div class="layout-menu-label">Quebras e notas</div>
+                  <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); runCommand('footnote')">Inserir nota de rodapé (Ctrl+Alt+F)</button>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); insertEditorialBreak('page')">Quebra de página (Ctrl+Enter)</button>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); insertEditorialBreak('next-page')">Quebra de seção — Próxima página</button>
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); insertEditorialBreak('odd-page')">Quebra de seção — Página ímpar</button>
@@ -831,19 +978,77 @@ interface ImportPreviewResponse {
                   <button type="button" role="menuitem" (click)="layoutMenuOpen.set(false); insertEditorialBreak('continuous')">Quebra de seção — Contínua</button>
                 </div>
               }
+              </div>
+              <div class="toolbar-layout-row toolbar-layout-paragraph-row">
+                <select class="toolbar-select toolbar-spacing-select" aria-label="Entrelinha do parágrafo" title="Entrelinha do parágrafo" [value]="activeParagraphLineHeight()" (change)="applyParagraphLineHeight($any($event.target).value)">
+                  <option value="" disabled>Entrelinha</option>
+                  @for (lh of toolbarLineHeights; track lh) { <option [value]="lh">{{ lh }} ×</option> }
+                </select>
+                <select class="toolbar-select toolbar-spacing-select" aria-label="Espaço após parágrafo" title="Espaço após o parágrafo (pt)" [value]="activeParagraphGapRem()" (change)="applyParagraphSpacingGap($any($event.target).value)">
+                  <option value="" disabled>Espaço após parágrafo</option>
+                  @for (gap of toolbarParagraphGaps; track gap) { <option [value]="gap">{{ gap }} pt</option> }
+                </select>
+              </div>
+              <div class="toolbar-layout-row toolbar-layout-actions-row">
+                @for (command of layoutParagraphCommands; track command.id) {
+                  <button type="button" [attr.aria-label]="command.label" [title]="command.label + ' (' + command.shortcut + ')'" [class.active]="isCommandActive(command.id)" (click)="runCommand(command.id)"><span class="material-symbols-rounded" aria-hidden="true">{{ command.icon }}</span></button>
+                }
+                <button type="button" [attr.data-testid]="'insert-emdash-btn'" aria-label="Inserir travessão" title="Inserir travessão (Shift+Alt+- / Ctrl+Alt+-)" (click)="runCommand('emdash')"><span class="material-symbols-rounded" aria-hidden="true">remove</span></button>
+                <button type="button" aria-label="Inserir quebra de linha" title="Inserir quebra de linha (Shift+Enter)" (click)="runCommand('lineBreak')"><span class="material-symbols-rounded" aria-hidden="true">subdirectory_arrow_right</span></button>
+                <button type="button" aria-label="Inserir quebra de página" title="Inserir quebra de página (Ctrl+Enter)" (click)="runCommand('pageBreak')"><span class="material-symbols-rounded" aria-hidden="true">note_add</span></button>
+              </div>
+              </div>
             </div>
             <span class="toolbar-divider" aria-hidden="true"></span>
-            <div class="toolbar-group review-toolbar-group" role="group" aria-label="Revisão ortográfica e gramatical">
-              <button type="button" [class.active]="reviewMenuOpen() || contextTab() === 'review'" aria-label="Revisão ortográfica e gramatical" title="Revisão ortográfica e gramatical (F7)" (click)="reviewMenuOpen.set(!reviewMenuOpen()); layoutMenuOpen.set(false)">Abc✓</button>
-              @if (reviewMenuOpen()) {
-                <div class="review-menu shadow" role="menu" aria-label="Opções de revisão">
-                  <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); reviewCurrentChapter()">Revisar capítulo atual (F7)</button>
-                  <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); startFullManuscriptReview()">Revisar manuscrito completo</button>
-                  <button type="button" role="menuitem" (click)="toggleAutoReview()">Revisão automática: {{ reviewPrefs().autoReview ? 'Ativada' : 'Desativada' }}</button>
-                  <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); openDictionariesModal()">Gerenciar dicionários</button>
-                  <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); openReviewSettingsModal()">Idioma e regras</button>
+            <div id="toolbar-review-group" class="toolbar-group review-toolbar-group" [class.compact-open]="compactToolbarGroup() === 'review'" role="group" aria-label="Diversos e revisão">
+              <button type="button" class="toolbar-group-toggle" aria-controls="toolbar-review-group" [attr.aria-expanded]="compactToolbarGroup() === 'review'" (click)="toggleCompactToolbarGroup('review', $event)"><span class="material-symbols-rounded" aria-hidden="true">spellcheck</span><span>Diversos</span><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+              <div class="toolbar-group-content" [style.left.px]="compactToolbarGroup() === 'review' ? compactToolbarPosition().left : null" [style.top.px]="compactToolbarGroup() === 'review' ? compactToolbarPosition().top : null" [style.max-width.px]="compactToolbarGroup() === 'review' ? compactToolbarPosition().maxWidth : null" [style.max-height.px]="compactToolbarGroup() === 'review' ? compactToolbarPosition().maxHeight : null">
+              <div class="toolbar-review-row">
+                <button type="button" [class.active]="reviewMenuOpen() || contextTab() === 'review'" [attr.aria-expanded]="reviewMenuOpen()" aria-haspopup="menu" aria-label="Revisão ortográfica e gramatical" title="Revisão ortográfica e gramatical (F7)" (click)="toggleReviewMenu()"><span class="material-symbols-rounded" aria-hidden="true">spellcheck</span></button>
+                @if (reviewMenuOpen()) {
+                  <div class="review-menu shadow" role="menu" aria-label="Opções de revisão">
+                    <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); reviewCurrentChapter()">Revisar capítulo atual (F7)</button>
+                    <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); startFullManuscriptReview()">Revisar manuscrito completo</button>
+                    <button type="button" role="menuitem" (click)="toggleAutoReview()">Revisão automática: {{ reviewPrefs().autoReview ? 'Ativada' : 'Desativada' }}</button>
+                    <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); openDictionariesModal()">Gerenciar dicionários</button>
+                    <button type="button" role="menuitem" (click)="reviewMenuOpen.set(false); openReviewSettingsModal()">Idioma e regras</button>
+                  </div>
+                }
+              </div>
+              <div class="toolbar-review-row">
+                <button type="button" aria-label="Mostrar marcas de parágrafo e quebra de linha" title="Mostrar/ocultar marcas de parágrafo e quebra de linha (Ctrl+*)" [class.active]="showFormattingMarks()" (click)="toggleFormattingMarks()"><span class="material-symbols-rounded" aria-hidden="true">format_paragraph</span></button>
+                <button type="button" [attr.aria-label]="showBreakMarkers() ? 'Ocultar marcações de quebra de página' : 'Mostrar marcações de quebra de página'" [title]="showBreakMarkers() ? 'Ocultar marcações de quebra de página' : 'Mostrar marcações de quebra de página'" [class.active]="showBreakMarkers()" [attr.aria-pressed]="showBreakMarkers()" (click)="toggleBreakMarkers()"><span class="material-symbols-rounded" aria-hidden="true">draft</span></button>
+              </div>
+              <div class="toolbar-review-row toolbar-lists-row">
+                <button type="button" aria-label="Lista não numerada" title="Lista não numerada (Ctrl+Shift+8)" [class.active]="isCommandActive('bulletList')" (click)="runCommand('bulletList')"><span class="material-symbols-rounded" aria-hidden="true">format_list_bulleted</span></button>
+                <div class="toolbar-ordered-list-split">
+                  <button type="button" class="toolbar-ordered-list-apply" aria-label="Lista numerada" title="Lista numerada (Ctrl+Shift+7)" [class.active]="isCommandActive('orderedList')" (click)="toggleOrderedListWithOptions()"><span class="material-symbols-rounded" aria-hidden="true">format_list_numbered</span></button>
+                  <button type="button" class="toolbar-color-caret" [class.active]="orderedListMenuOpen()" aria-haspopup="menu" [attr.aria-expanded]="orderedListMenuOpen()" aria-label="Opções de lista numerada" title="Opções de lista numerada" (click)="toggleToolbarPopup('orderedList', $event)"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button>
+                  @if (orderedListMenuOpen()) {
+                    <div class="toolbar-ordered-list-menu toolbar-palette-menu review-menu shadow" role="menu" aria-label="Opções de lista numerada" [style.left.px]="toolbarPopupPosition().left" [style.top.px]="toolbarPopupPosition().top" [style.max-height.px]="toolbarPopupPosition().maxHeight">
+                      <span class="toolbar-palette-title">Formato da lista</span>
+                      <div class="ordered-list-options-grid">
+                        <button type="button" role="menuitem" [class.active]="orderedListFormat() === 'decimal'" (click)="applyOrderedListOptions({ listStyleType: 'decimal' })">1, 2, 3</button>
+                        <button type="button" role="menuitem" [class.active]="orderedListFormat() === 'lower-alpha'" (click)="applyOrderedListOptions({ listStyleType: 'lower-alpha' })">a, b, c</button>
+                        <button type="button" role="menuitem" [class.active]="orderedListFormat() === 'upper-alpha'" (click)="applyOrderedListOptions({ listStyleType: 'upper-alpha' })">A, B, C</button>
+                        <button type="button" role="menuitem" [class.active]="orderedListFormat() === 'lower-roman'" (click)="applyOrderedListOptions({ listStyleType: 'lower-roman' })">i, ii, iii</button>
+                        <button type="button" role="menuitem" [class.active]="orderedListFormat() === 'upper-roman'" (click)="applyOrderedListOptions({ listStyleType: 'upper-roman' })">I, II, III</button>
+                      </div>
+                      <span class="toolbar-palette-title">Separador</span>
+                      <div class="ordered-list-sep-row">
+                        <button type="button" role="menuitem" [class.active]="orderedListSeparator() === '.'" (click)="applyOrderedListOptions({ separator: '.' })">1.</button>
+                        <button type="button" role="menuitem" [class.active]="orderedListSeparator() === ')'" (click)="applyOrderedListOptions({ separator: ')' })">1)</button>
+                        <button type="button" role="menuitem" [class.active]="orderedListSeparator() === '-'" (click)="applyOrderedListOptions({ separator: '-' })">1-</button>
+                      </div>
+                      <label class="ordered-list-start-field">
+                        <span>Iniciar em</span>
+                        <input type="number" min="1" [value]="orderedListStart()" aria-label="Posição inicial da lista" (change)="applyOrderedListOptions({ start: +$any($event.target).value || 1 })" />
+                      </label>
+                    </div>
+                  }
                 </div>
-              }
+              </div>
+              </div>
             </div>
           </div>
 
@@ -937,7 +1142,6 @@ interface ImportPreviewResponse {
             <span>Página {{ activePageNumber() }} de {{ totalChapterEndPage() }} ({{ pageConfig().widthCm }} × {{ pageConfig().heightCm }} cm)</span>
             <span class="status-template-badge">{{ activePageTemplateName() }}</span>
             <span>Português (Brasil)</span>
-            <span>Rascunho</span>
             <div class="zoom-control" role="group" aria-label="Zoom da página">
               <button type="button" aria-label="Diminuir zoom" title="Diminuir zoom" [disabled]="zoomPercent() <= 50" (click)="zoomOut()">−</button>
               <button type="button" class="zoom-value" aria-label="Redefinir zoom para 100%" title="Redefinir zoom (100%)" (click)="resetZoom()">{{ zoomPercent() }}%</button>
@@ -948,22 +1152,43 @@ interface ImportPreviewResponse {
 
         @if (contextPanelOpen()) {
           <aside class="manuscript-context" aria-label="Painel contextual">
-            <p class="eyebrow">CONTEXTO DO CAPÍTULO</p>
-            <h3>Informações</h3>
+            <div class="context-panel-heading">
+              <div>
+                <p class="eyebrow">CONTEXTO DO CAPÍTULO</p>
+                <h3>Informações</h3>
+              </div>
+              <button class="btn btn-sm btn-outline-secondary icon-btn" type="button" [class.active]="contextPanelExpanded()" [attr.aria-pressed]="contextPanelExpanded()" [attr.aria-label]="contextPanelExpanded() ? 'Restaurar largura do painel contextual' : 'Expandir painel contextual'" [title]="contextPanelExpanded() ? 'Restaurar largura do painel contextual' : 'Expandir painel contextual e ocultar Estrutura'" (click)="toggleContextPanelExpanded()">⇔</button>
+            </div>
             <div class="tabs-scroll-row">
               <button type="button" class="tabs-scroll-arrow" aria-label="Rolar abas para a esquerda" (click)="scrollTabs(contextTabsEl, -110)">‹</button>
               <div #contextTabsEl class="context-tabs" role="tablist" (wheel)="onTabsWheel($event)">
-                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'notes'" [class.active]="contextTab() === 'notes'" (click)="contextTab.set('notes')">Notas</button>
+                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'notes'" [class.active]="contextTab() === 'notes'" (click)="contextTab.set('notes'); loadAuthorNotes()">Notas</button>
                 <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'review'" [class.active]="contextTab() === 'review'" (click)="contextTab.set('review')">Revisão @if (totalReviewCount() > 0) { ({{ totalReviewCount() }}) }</button>
-                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'refs'" [class.active]="contextTab() === 'refs'" (click)="contextTab.set('refs')">Referências</button>
-                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'ai'" [class.active]="contextTab() === 'ai'" (click)="contextTab.set('ai')">IA</button>
+                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'refs'" [class.active]="contextTab() === 'refs'" (click)="contextTab.set('refs'); loadAuthorReferences(); loadWorkContent()">Referências</button>
+                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'content'" [class.active]="contextTab() === 'content'" (click)="contextTab.set('content'); loadWorkContent()">Conteúdo</button>
+                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'chapter'" [class.active]="contextTab() === 'chapter'" (click)="contextTab.set('chapter'); loadWorkContent()">Capítulo</button>
+                <button type="button" role="tab" [attr.aria-selected]="contextTab() === 'chat'" [class.active]="contextTab() === 'chat'" (click)="contextTab.set('chat')">Conversar</button>
               </div>
               <button type="button" class="tabs-scroll-arrow" aria-label="Rolar abas para a direita" (click)="scrollTabs(contextTabsEl, 110)">›</button>
             </div>
             @if (contextTab() === 'notes') {
-              <div class="context-body">
-                <label for="chapter-private-notes">Notas privadas do capítulo</label>
-                <textarea id="chapter-private-notes" class="form-control context-notes" [disabled]="!selectedChapter()" [value]="chapterNotes()" (input)="updateChapterNotes($any($event.target).value)" placeholder="Anote ideias sem alterar o manuscrito"></textarea>
+              <div class="context-body author-content-panel">
+                <div class="author-content-toolbar"><span>Anotações organizadas pela sequência do manuscrito</span><button type="button" class="btn btn-sm btn-primary" [disabled]="!selectedChapter()" (click)="openAuthorContentModal('note')">Incluir nota</button></div>
+                @if (authorNotesLoading()) { <p class="context-muted" role="status">Carregando notas...</p> }
+                @for (group of notesGroupedByChapter(); track group.sectionId) {
+                  <section class="manuscript-content-group">
+                    <h4>{{ group.sectionTitle }}</h4>
+                    @for (note of group.items; track note.id) {
+                      <details class="manuscript-content-item author-content-card">
+                        <summary><span>{{ note.title || 'Anotação' }}</span><small>{{ note.updatedAt.slice(0, 10) }}</small></summary>
+                        <div class="author-rich-content" [innerHTML]="note.contentHtml"></div>
+                        <div class="author-content-actions"><button type="button" (click)="openAuthorContentModal('note', note)">Editar</button><button type="button" (click)="deleteAuthorNote(note)">Excluir</button></div>
+                      </details>
+                    }
+                  </section>
+                } @empty {
+                  @if (!authorNotesLoading()) { <p class="context-muted">Nenhuma anotação ainda. Selecione um capítulo e inclua uma nota.</p> }
+                }
               </div>
             } @else if (contextTab() === 'review') {
               <div class="context-body review-panel" aria-label="Painel de revisão">
@@ -984,17 +1209,67 @@ interface ImportPreviewResponse {
                 <div class="tabs-scroll-row">
                   <button type="button" class="tabs-scroll-arrow" aria-label="Rolar filtros para a esquerda" (click)="scrollTabs(reviewFiltersEl, -110)">‹</button>
                   <div #reviewFiltersEl class="review-filters" (wheel)="onTabsWheel($event)">
-                    <button type="button" [class.active]="reviewFilter() === 'all'" (click)="reviewFilter.set('all')">Todas ({{ allMatchesForFilter().length }})</button>
-                    <button type="button" [class.active]="reviewFilter() === 'spell'" (click)="reviewFilter.set('spell')">Ortografia ({{ countByCategory('spell') }})</button>
-                    <button type="button" [class.active]="reviewFilter() === 'grammar'" (click)="reviewFilter.set('grammar')">Gramática ({{ countByCategory('grammar') }})</button>
-                    <button type="button" [class.active]="reviewFilter() === 'style'" (click)="reviewFilter.set('style')">Estilo ({{ countByCategory('style') }})</button>
+                    <button type="button" [class.active]="reviewFilter() === 'all'" (click)="setReviewFilter('all')">Todas ({{ allMatchesForFilter().length }})</button>
+                    <button type="button" [class.active]="reviewFilter() === 'spell'" (click)="setReviewFilter('spell')">Ortografia ({{ countByCategory('spell') }})</button>
+                    <button type="button" [class.active]="reviewFilter() === 'grammar'" (click)="setReviewFilter('grammar')">Gramática ({{ countByCategory('grammar') }})</button>
+                    <button type="button" [class.active]="reviewFilter() === 'style'" (click)="setReviewFilter('style')">Estilo ({{ countByCategory('style') }})</button>
                   </div>
                   <button type="button" class="tabs-scroll-arrow" aria-label="Rolar filtros para a direita" (click)="scrollTabs(reviewFiltersEl, 110)">›</button>
                 </div>
+                @if (reviewFilter() === 'style') {
+                  <div class="review-style-action">
+                    <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="styleReviewLoading() || !selectedChapter()" (click)="reviewCurrentChapterStyle()">
+                      <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+                      {{ styleReviewLoading() ? 'Analisando estilo…' : 'Análise de Estilo' }}
+                    </button>
+                    <small>LanguageTool verifica regras objetivas automaticamente; esta análise editorial é executada somente quando solicitada. Nada é alterado sem sua decisão.</small>
+                  </div>
+                  @if (styleReviewError()) { <p class="review-warning" role="status">{{ styleReviewError() }}</p> }
+                  @if (styleReport(); as report) {
+                    <section class="style-editorial-report" aria-label="Relatório editorial do capítulo">
+                      <h4>Diagnóstico editorial do capítulo</h4>
+                      <p class="style-report-disclaimer">Padrões formulaicos não determinam autoria por IA.</p>
+                      <div class="style-report-metrics">
+                        <span>{{ report.paragraphsAnalyzed }} parágrafo(s)</span>
+                        <span>{{ report.paragraphsWithIntervention }} com apontamentos</span>
+                        <span>{{ report.paragraphsWithoutIntervention }} sem intervenção</span>
+                      </div>
+                      <p class="style-report-diagnosis">Parágrafos com intervenção: {{ styleReportInterventionPercent(report) }}%</p>
+                      <p class="style-report-diagnosis"><strong>{{ report.state }}</strong> · Intervenção: {{ report.interventionNeed }} · Voz: {{ report.voiceConsistency }}</p>
+                      @if (styleReviewModel()) { <p class="style-report-diagnosis">Modelo utilizado: {{ styleReviewModel() }}</p> }
+                      @for (item of report.diagnosis; track $index) { <p class="style-report-diagnosis">{{ item }}</p> }
+                      <details><summary>Quantitativo editorial</summary>
+                        <ul>
+                          <li>Prioridade alta / média / baixa: {{ report.counts.high }} / {{ report.counts.medium }} / {{ report.counts.low }}</li>
+                          <li>Problemas técnicos / tempo verbal / clareza: {{ report.counts.technical }} / {{ report.counts.tense }} / {{ report.counts.clarity }}</li>
+                          <li>Repetições e redundâncias: {{ report.counts.repetitionRedundancy }}</li>
+                          <li>Padrões formulaicos: {{ report.counts.formulaicPatterns }}</li>
+                          <li>Ritmo e estrutura / diálogos / oportunidades: {{ report.counts.rhythmStructure }} / {{ report.counts.dialogue }} / {{ report.counts.editorialOpportunities }}</li>
+                        </ul>
+                      </details>
+                      @if (report.strengths.length) {
+                        <details><summary>Pontos fortes</summary><ul>@for (item of report.strengths; track $index) { <li>{{ item }}</li> }</ul></details>
+                      }
+                      @if (report.weaknesses.length) {
+                        <details><summary>Pontos a revisar</summary><ul>@for (item of report.weaknesses; track $index) { <li>{{ item }}</li> }</ul></details>
+                      }
+                      @if (stylePatterns().length) {
+                        <details><summary>Padrões recorrentes ({{ stylePatterns().length }})</summary>
+                          @for (pattern of stylePatterns(); track $index) {
+                            <p class="style-pattern-item"><strong>{{ pattern.name }}</strong> · {{ pattern.count }} ocorrência(s) · {{ pattern.intensity }}<br />{{ pattern.paragraphs.length ? 'Parágrafos ' + pattern.paragraphs.join(', ') + '. ' : '' }}{{ pattern.effect }}</p>
+                          }
+                        </details>
+                      }
+                      @if (report.preserve.length) {
+                        <details><summary>Elementos a preservar</summary><ul>@for (item of report.preserve; track $index) { <li>{{ item }}</li> }</ul></details>
+                      }
+                    </section>
+                  }
+                }
                 @if (reviewLoading()) {
                   <p class="context-muted" role="status">Analisando texto...</p>
                 } @else if (visibleReviewMatches().length === 0) {
-                  <p class="context-muted">Nenhuma ocorrência encontrada.</p>
+                  <p class="context-muted">{{ styleReport() && reviewFilter() === 'style' ? 'A análise terminou: não encontrou pontos que justifiquem intervenção neste capítulo.' : 'Nenhuma ocorrência encontrada.' }}</p>
                 } @else {
                   <div class="review-list">
                     @for (m of visibleReviewMatches(); track m.id) {
@@ -1004,6 +1279,7 @@ interface ImportPreviewResponse {
                           @if (m.chapterTitle) { <small>{{ m.chapterTitle }}</small> }
                         </div>
                         <button type="button" class="review-word" (click)="focusMatch(m)">{{ m.matchedText || '(trecho)' }}</button>
+                        @if (m.paragraph) { <small class="review-paragraph-ref">Parágrafo {{ m.paragraph }} · {{ m.ruleId.startsWith('AI_STYLE:') ? 'análise editorial por IA' : 'LanguageTool' }}</small> }
                         <p class="review-msg">{{ m.message }}</p>
                         @if (m.replacements.length > 0) {
                           <div class="review-suggestions">
@@ -1027,23 +1303,337 @@ interface ImportPreviewResponse {
                 }
               </div>
             } @else if (contextTab() === 'refs') {
-              <div class="context-body">
-                <p class="context-muted">Personagens, locais e fontes vinculadas ao capítulo aparecerão aqui após a integração com os catálogos.</p>
+              <div class="context-body author-content-panel">
+                <div class="author-content-toolbar"><span>Conteúdo de apoio escrito por você</span><button type="button" class="btn btn-sm btn-primary" (click)="openAuthorContentModal('reference')">Incluir</button></div>
+                @if (authorReferencesLoading()) { <p class="context-muted" role="status">Carregando referências...</p> }
+                @for (category of [{ key: 'CHARACTER', label: 'Personagens' }, { key: 'REAL_PERSON', label: 'Pessoas reais' }, { key: 'PLACE', label: 'Locais' }, { key: 'OBJECT', label: 'Objetos' }, { key: 'ORGANIZATION', label: 'Organizações' }, { key: 'EVENT', label: 'Eventos' }, { key: 'OTHER', label: 'Outros' }]; track category.key) {
+                  @if (authorReferencesByType(category.key).length > 0) {
+                    <section class="manuscript-content-group">
+                      <h4>{{ category.label }} <span>{{ authorReferencesByType(category.key).length }}</span></h4>
+                      @for (reference of authorReferencesByType(category.key); track reference.id) {
+                        <details class="manuscript-content-item author-content-card">
+                          <summary><span>{{ reference.title || referenceTypeLabel(reference.type) }}</span><small>{{ reference.linkedEntityName || 'Sem vínculo' }}</small></summary>
+                          <div class="author-rich-content" [innerHTML]="reference.contentHtml"></div>
+                          @if (reference.linkedEntityId) {
+                            @if (linkedContentEntity(reference.linkedEntityId); as entity) {
+                              @if (entity.aliases.length) { <p class="content-aliases">Também chamado: {{ entity.aliases.join(', ') }}</p> }
+                              <ul class="content-appearance-list author-linked-appearances">
+                                @for (appearance of entity.appearances; track appearance.sectionId) {
+                                  <li>
+                                    <details class="content-chapter-appearance">
+                                      <summary><span>{{ appearance.title }}</span><small>{{ appearance.chunkCount }} trecho(s)</small></summary>
+                                      <ul class="content-chunk-list">
+                                        @for (chunk of appearance.chunks; track chunk.id) {
+                                          <li><button type="button" (click)="jumpToChatSource(appearance.sectionId, chunk.content)">{{ chunk.content }}</button></li>
+                                        }
+                                      </ul>
+                                    </details>
+                                  </li>
+                                }
+                              </ul>
+                            } @else {
+                              <p class="context-muted">Carregue o Conteúdo da obra para ver os capítulos e trechos relacionados.</p>
+                            }
+                          }
+                          <div class="author-link-controls">
+                            <label [for]="'author-reference-link-' + reference.id">Vincular ao conteúdo</label>
+                            <select [id]="'author-reference-link-' + reference.id" class="form-control" [value]="referenceLinkTargets()[reference.id] ?? reference.linkedEntityId" (change)="setReferenceLinkTarget(reference.id, $any($event.target).value)" (blur)="linkReferenceToContent(reference, $any($event.target).value)">
+                              <option value="">Sem vínculo</option>
+                              @for (entity of entitiesForReference(reference.type); track entity.id) { <option [value]="entity.id">{{ entity.name }}</option> }
+                            </select>
+                          </div>
+                          @if (referenceLinkErrors()[reference.id]) { <p class="author-link-error" role="alert">{{ referenceLinkErrors()[reference.id] }}</p> }
+                          <div class="author-content-actions"><button type="button" (click)="openAuthorContentModal('reference', reference)">Editar</button><button type="button" (click)="deleteAuthorReference(reference)">Excluir</button></div>
+                        </details>
+                      }
+                    </section>
+                  }
+                }
+                @if (!authorReferencesLoading() && authorReferences().length === 0) { <p class="context-muted">Adicione referências, descrições ou informações sobre a história e vincule-as ao Conteúdo quando desejar.</p> }
+              </div>
+            } @else if (contextTab() === 'content') {
+              <div class="context-body manuscript-content-panel" aria-label="Conteúdo da obra">
+                <div class="content-processing-controls" aria-label="Carregamento do conteúdo">
+                  @if (contextualizingAll()) {
+                    <div class="content-processing-running">
+                      <div class="ai-progress-head">
+                        <span>{{ contextualizeProgress()?.label || 'Carregando conteúdo...' }}</span>
+                        <span>{{ contextualizeProgress()?.current || 0 }}/{{ contextualizeProgress()?.total || 0 }} ({{ contextualizeProgress()?.percent || 0 }}%)</span>
+                      </div>
+                      <div class="ai-progress-track"><div class="ai-progress-fill" [style.width.%]="contextualizeProgress()?.percent || 0"></div></div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-danger" [disabled]="contextualizeCanceling() || !contextualizationJobId()" (click)="cancelContextualization()">
+                      {{ contextualizeCanceling() ? 'Interrompendo...' : 'Interromper' }}
+                    </button>
+                  } @else if ((workContent()?.loadedChapterCount ?? 0) === 0) {
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="contextualizingAll() || workContentLoading()" (click)="contextualizeAllChapters(false)">Carregar</button>
+                  } @else {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="contextualizingAll() || workContentLoading()" (click)="contextualizeAllChapters(false)">Atualizar</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="contextualizingAll() || workContentLoading()" (click)="contextualizeAllChapters(true)">Reprocessar</button>
+                  }
+                </div>
+                @if (contextualizeAllMessage()) { <p class="ai-context-summary" role="status">{{ contextualizeAllMessage() }}</p> }
+                @if (contextualizeError()) { <p class="modal-error visible" role="alert">{{ contextualizeError() }}</p> }
+                @if ((workContent()?.staleChapterCount ?? 0) > 0) {
+                  <div class="content-stale-note" role="status">
+                    <span>{{ workContent()?.staleChapterCount }} capítulo(s) têm dados antigos; eles ficam ocultos até serem extraídos novamente do manuscrito.</span>
+                  </div>
+                }
+                @if (workContentLoading()) {
+                  <p class="context-muted" role="status">Carregando conteúdo da obra...</p>
+                } @else if (!workContent()?.entities?.length && !workContent()?.events?.length && !(workContent()?.staleChapterCount ?? 0)) {
+                  <p class="context-muted">Ainda não há personagens, locais, objetos ou eventos contextualizados nesta obra.</p>
+                } @else if (!workContent()?.entities?.length && !workContent()?.events?.length) {
+                  <p class="context-muted">Não há referências atuais para exibir enquanto os capítulos desatualizados não forem reprocessados.</p>
+                } @else {
+                  @for (category of [{ key: 'PERSONAGEM', label: 'Personagens' }, { key: 'LUGAR', label: 'Locais' }, { key: 'OBJETO', label: 'Objetos' }, { key: 'ORGANIZACAO', label: 'Organizações' }]; track category.key) {
+                    @if (contentEntitiesByKind(category.key).length > 0) {
+                      <section class="manuscript-content-group">
+                        <h4>{{ category.label }} <span>{{ contentEntitiesByKind(category.key).length }}</span></h4>
+                        @for (entity of contentEntitiesByKind(category.key); track entity.id) {
+                          <details class="manuscript-content-item">
+                            <summary><span>{{ entity.name }}</span><small>{{ entity.appearances.length }} capítulo(s)</small></summary>
+                            @if (entity.aliases.length) { <p class="content-aliases">Também chamado: {{ entity.aliases.join(', ') }}</p> }
+                            <ul class="content-appearance-list">
+                              @for (appearance of entity.appearances; track appearance.sectionId) {
+                                <li>
+                                  <details class="content-chapter-appearance">
+                                    <summary><span>{{ appearance.title }}</span><small>{{ appearance.chunkCount }} trecho(s)</small></summary>
+                                    <ul class="content-chunk-list">
+                                      @for (chunk of appearance.chunks; track chunk.id) {
+                                        <li><button type="button" (click)="jumpToChatSource(appearance.sectionId, chunk.content)">{{ chunk.content }}</button></li>
+                                      }
+                                    </ul>
+                                  </details>
+                                </li>
+                              }
+                            </ul>
+                          </details>
+                        }
+                      </section>
+                    }
+                  }
+                  @if (workContent()?.events?.length) {
+                    <section class="manuscript-content-group">
+                      <h4>Eventos <span>{{ workContent()?.events?.length }}</span></h4>
+                      @for (event of workContent()?.events ?? []; track event.id) {
+                        <details class="manuscript-content-item">
+                          <summary><span>{{ event.title }}</span><small>{{ event.sectionTitle }}</small></summary>
+                          <p>{{ event.description }}</p>
+                          <button type="button" class="content-appearance-link" (click)="jumpToChatSource(event.sectionId)">Abrir {{ event.sectionTitle }}</button>
+                        </details>
+                      }
+                    </section>
+                  }
+                }
+              </div>
+            } @else if (contextTab() === 'chapter') {
+              <div class="context-body manuscript-content-panel" aria-label="Conteúdo do capítulo">
+                @if (!selectedChapter()) {
+                  <p class="context-muted">Selecione um capítulo para ver os dados carregados.</p>
+                } @else if (workContentLoading()) {
+                  <p class="context-muted" role="status">Carregando dados deste capítulo...</p>
+                } @else {
+                  @for (category of [{ key: 'PERSONAGEM', label: 'Personagens' }, { key: 'LUGAR', label: 'Locais' }, { key: 'OBJETO', label: 'Objetos' }, { key: 'ORGANIZACAO', label: 'Organizações' }]; track category.key) {
+                    @if (chapterContentEntitiesByKind(category.key).length > 0) {
+                      <section class="manuscript-content-group">
+                        <h4>{{ category.label }} <span>{{ chapterContentEntitiesByKind(category.key).length }}</span></h4>
+                        @for (entity of chapterContentEntitiesByKind(category.key); track entity.id) {
+                          <details class="manuscript-content-item">
+                            <summary><span>{{ entity.name }}</span><small>{{ entity.appearances[0].chunks.length }} trecho(s)</small></summary>
+                            @if (entity.aliases.length) { <p class="content-aliases">Também chamado: {{ entity.aliases.join(', ') }}</p> }
+                            <ul class="content-chunk-list">
+                              @for (chunk of entity.appearances[0].chunks; track chunk.id) {
+                                <li><button type="button" (click)="jumpToChatSource(selectedChapter()!.id, chunk.content)">{{ chunk.content }}</button></li>
+                              }
+                            </ul>
+                          </details>
+                        }
+                      </section>
+                    }
+                  }
+                  @if (chapterContentEvents().length > 0) {
+                    <section class="manuscript-content-group">
+                      <h4>Eventos <span>{{ chapterContentEvents().length }}</span></h4>
+                      @for (event of chapterContentEvents(); track event.id) {
+                        <details class="manuscript-content-item">
+                          <summary><span>{{ event.title }}</span><small>{{ selectedChapter()?.title }}</small></summary>
+                          <p>{{ event.description }}</p>
+                          <button type="button" class="content-appearance-link" (click)="jumpToChatSource(event.sectionId)">Abrir este capítulo</button>
+                        </details>
+                      }
+                    </section>
+                  }
+                  @if (!chapterContentEntitiesByKind('PERSONAGEM').length && !chapterContentEntitiesByKind('LUGAR').length && !chapterContentEntitiesByKind('OBJETO').length && !chapterContentEntitiesByKind('ORGANIZACAO').length && !chapterContentEvents().length) {
+                    <p class="context-muted">Este capítulo ainda não tem dados carregados. Use Carregar na aba Conteúdo.</p>
+                  }
+                }
               </div>
             } @else {
-              <div class="context-body">
-                <p class="context-muted">Assistência editorial sob curadoria do autor. Nenhuma sugestão altera o manuscrito automaticamente.</p>
+              <div class="context-body ai-chat-body">
+                <div class="chat-header-bar">
+                  <span class="chat-header-title">Assistente da Obra</span>
+                  @if (chatMessages().length > 0) {
+                    <button type="button" class="chat-clear-btn" (click)="clearManuscriptChat()">Nova conversa</button>
+                  }
+                </div>
+                <div #chatThread class="chat-thread" aria-label="Conversa sobre o manuscrito">
+                  @if (chatMessages().length === 0) {
+                    <div class="chat-empty-state">
+                      <p class="chat-empty-lead">Converse sobre personagens, eventos, conexões ou cenas da sua história.</p>
+                      <div class="chat-suggestions">
+                        <button type="button" class="chat-suggestion-chip" (click)="askSuggestion('Quem são os personagens principais?')">Quem são os personagens principais?</button>
+                        <button type="button" class="chat-suggestion-chip" (click)="askSuggestion('Quais eventos já ocorreram na história?')">Quais eventos já ocorreram na história?</button>
+                        <button type="button" class="chat-suggestion-chip" (click)="askSuggestion('Resuma o que já aconteceu na história.')">Resuma o que já aconteceu na história</button>
+                      </div>
+                    </div>
+                  }
+                  @for (msg of chatMessages(); track $index) {
+                    <div class="chat-msg" [attr.data-chat-message-index]="$index" [class.user]="msg.role === 'user'" [class.assistant]="msg.role === 'assistant'">
+                      @if (msg.role === 'assistant') {
+                        <span class="chat-assistant-meta"><span class="chat-ai-dot" aria-hidden="true"></span> Bear Lore IA</span>
+                      }
+                      <article class="chat-bubble" [class.user]="msg.role === 'user'" [class.assistant]="msg.role === 'assistant'">
+                        @if (msg.role === 'assistant') {
+                          <div class="chat-markdown" [innerHTML]="formatChatMarkdown(msg.content)"></div>
+                        } @else {
+                          <p>{{ msg.content }}</p>
+                        }
+                        @if (msg.sources && msg.sources.length > 0) {
+                          <div class="chat-sources">
+                            @for (src of msg.sources; track $index) {
+                              <button type="button" class="chat-source-chip" [title]="src.excerpt" (click)="jumpToChatSource(src.sectionId, src.excerpt)">
+                                {{ src.chapterTitle }} · #{{ src.chunkIndex + 1 }}
+                              </button>
+                            }
+                          </div>
+                        }
+                      </article>
+                    </div>
+                  }
+                  @if (chatSending()) {
+                    <div class="chat-msg assistant">
+                      <span class="chat-assistant-meta"><span class="chat-ai-dot" aria-hidden="true"></span> Bear Lore IA</span>
+                      <article class="chat-bubble assistant thinking">
+                        <p>Pensando...</p>
+                      </article>
+                    </div>
+                  }
+                </div>
+                @if (chatError()) {
+                  <p class="modal-error visible">{{ chatError() }}</p>
+                }
+                <form class="chat-composer" (submit)="$event.preventDefault(); sendManuscriptChat()">
+                  <textarea
+                    rows="2"
+                    aria-label="Perguntar sobre o manuscrito"
+                    placeholder="Pergunte sobre o manuscrito..."
+                    [value]="chatDraft()"
+                    (input)="chatDraft.set($any($event.target).value)"
+                    (keydown)="onChatKeydown($event)"></textarea>
+                  <button type="submit" class="chat-send-btn" aria-label="Enviar" title="Enviar (Enter)" [disabled]="chatSending() || !chatDraft().trim()">
+                    {{ chatSending() ? '…' : '↑' }}
+                  </button>
+                </form>
               </div>
             }
           </aside>
+          @if (authorContentModal()) {
+            <div class="app-modal-backdrop" role="presentation" (click)="closeAuthorContentModal()">
+              <section class="app-modal author-content-modal" role="dialog" aria-modal="true" aria-labelledby="author-content-modal-title" (click)="$event.stopPropagation()">
+                <button class="modal-close" type="button" aria-label="Fechar" (click)="closeAuthorContentModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+                <p class="eyebrow">{{ authorContentModal() === 'reference' ? 'REFERÊNCIA DA OBRA' : 'ANOTAÇÃO DO CAPÍTULO' }}</p>
+                <h2 id="author-content-modal-title">{{ authorContentEditingId() ? 'Editar' : 'Incluir' }} {{ authorContentModal() === 'reference' ? 'conteúdo' : 'nota' }}</h2>
+                @if (authorContentModal() === 'reference') {
+                  <label for="author-reference-type">Tipo</label>
+                  <select id="author-reference-type" class="form-control" [value]="authorContentType()" (change)="setAuthorContentType($any($event.target).value)">
+                    <option value="CHARACTER">Personagem</option><option value="REAL_PERSON">Pessoa real</option><option value="PLACE">Local</option><option value="OBJECT">Objeto</option><option value="ORGANIZATION">Organização</option><option value="EVENT">Evento</option><option value="OTHER">Outro</option>
+                  </select>
+                }
+                <label for="author-content-title">Título (opcional)</label>
+                <input id="author-content-title" class="form-control" maxlength="200" [value]="authorContentTitle()" (input)="authorContentTitle.set($any($event.target).value)" />
+                <div class="author-editor-toolbar" role="toolbar" aria-label="Formatação do texto">
+                  <div class="toolbar-group" role="group" aria-label="Estilo, fonte e cor">
+                    <select class="style-select author-style-select" aria-label="Estilo do parágrafo" title="Estilo do parágrafo" (change)="formatAuthorContent('formatBlock', $any($event.target).value)">
+                      <option value="p">Corpo do texto</option><option value="h1">Título 1</option><option value="h2">Título 2</option><option value="h3">Título 3</option><option value="blockquote">Citação</option>
+                    </select>
+                    <select class="toolbar-select toolbar-font-select" aria-label="Fonte" title="Fonte do texto" (change)="formatAuthorContent('fontName', $any($event.target).value)">
+                      @for (font of bookFontOptions; track font.value) { <option [value]="font.value">{{ font.label.split(' — ')[0] }}</option> }
+                    </select>
+                    <select class="toolbar-select toolbar-size-select" aria-label="Tamanho da fonte" title="Tamanho da fonte (pt)" (change)="applyAuthorFontSize($any($event.target).value)">
+                      @for (size of authorFontSizes; track size) { <option [value]="size" [selected]="size === 12">{{ size }} pt</option> }
+                    </select>
+                    <label class="toolbar-color-btn" title="Cor do texto selecionado" aria-label="Cor do texto"><span class="material-symbols-rounded" aria-hidden="true">text_fields</span><span class="toolbar-color-bar" [style.background]="authorTextColor()"></span><input type="color" aria-label="Selecionar cor do texto" [value]="authorTextColor()" (input)="authorTextColor.set($any($event.target).value); formatAuthorContent('foreColor', $any($event.target).value)" /></label>
+                  </div>
+                  <span class="toolbar-divider" aria-hidden="true"></span>
+                  <div class="toolbar-group" role="group" aria-label="Formatação básica">
+                    <button type="button" aria-label="Negrito" title="Negrito" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('bold')"><span class="material-symbols-rounded" aria-hidden="true">format_bold</span></button>
+                    <button type="button" aria-label="Itálico" title="Itálico" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('italic')"><span class="material-symbols-rounded" aria-hidden="true">format_italic</span></button>
+                    <button type="button" aria-label="Sublinhado" title="Sublinhado" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('underline')"><span class="material-symbols-rounded" aria-hidden="true">format_underlined</span></button>
+                  </div>
+                  <span class="toolbar-divider" aria-hidden="true"></span>
+                  <div class="toolbar-group" role="group" aria-label="Alinhamento e listas">
+                    <button type="button" aria-label="Alinhar à esquerda" title="Alinhar à esquerda" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('justifyLeft')"><span class="material-symbols-rounded" aria-hidden="true">format_align_left</span></button>
+                    <button type="button" aria-label="Centralizar" title="Centralizar" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('justifyCenter')"><span class="material-symbols-rounded" aria-hidden="true">format_align_center</span></button>
+                    <button type="button" aria-label="Justificar" title="Justificar" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('justifyFull')"><span class="material-symbols-rounded" aria-hidden="true">format_align_justify</span></button>
+                    <button type="button" aria-label="Lista com marcadores" title="Lista com marcadores" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('insertUnorderedList')"><span class="material-symbols-rounded" aria-hidden="true">format_list_bulleted</span></button>
+                    <button type="button" aria-label="Lista numerada" title="Lista numerada" (mousedown)="$event.preventDefault()" (click)="formatAuthorContent('insertOrderedList')"><span class="material-symbols-rounded" aria-hidden="true">format_list_numbered</span></button>
+                  </div>
+                </div>
+                <div #authorContentEditor class="author-content-editor" contenteditable="true" role="textbox" aria-label="Conteúdo formatado" aria-multiline="true" [innerHTML]="authorContentHTML()"></div>
+                @if (authorContentError()) { <p class="modal-error visible" role="alert">{{ authorContentError() }}</p> }
+                <div class="author-content-modal-actions"><button type="button" class="btn btn-outline-secondary" (click)="closeAuthorContentModal()">Cancelar</button><button type="button" class="btn btn-primary" [disabled]="authorContentSaving()" (click)="saveAuthorContent()">{{ authorContentSaving() ? 'Salvando...' : 'Salvar' }}</button></div>
+              </section>
+            </div>
+          }
         }
       </section>
+    }
+
+    @if (mergeCharacterSource(); as source) {
+      <div class="app-modal-backdrop" role="presentation" (click)="mergeCharacterSource.set(null)">
+        <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="merge-character-title" (click)="$event.stopPropagation()">
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="mergeCharacterSource.set(null)"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+          <p class="eyebrow">CURADORIA DE IDENTIDADE</p>
+          <h2 id="merge-character-title">Unificar personagem</h2>
+          <p><strong>{{ source.name }}</strong> será incorporado ao personagem escolhido. Aliases, menções, relações e referências dos chunks serão preservados; a operação pode ser desfeita pela curadoria.</p>
+          <label for="merge-character-target">Identidade principal</label>
+          <select id="merge-character-target" [value]="mergeCharacterTargetId()" (change)="mergeCharacterTargetId.set($any($event.target).value); mergeCharacterPreview.set(null)">
+            <option value="">Selecione um personagem</option>
+            @for (candidate of mergeCharacterCandidates(); track candidate.id) {
+              <option [value]="candidate.id">{{ candidate.name }}</option>
+            }
+          </select>
+          @if (mergeCharacterPreview(); as preview) {
+            <div class="merge-preview-summary" aria-live="polite">
+              <p>A prévia encontrou:</p>
+              <ul>
+                <li>{{ preview.aliasCount }} alias(es)</li>
+                <li>{{ preview.mentionCount }} menção(ões)</li>
+                <li>{{ preview.chunkReferenceCount }} referências de chunks</li>
+                <li>{{ preview.eventParticipantCount }} participações em eventos</li>
+                <li>{{ preview.relationshipCount }} relações</li>
+                @if (preview.conflicts.length) { <li>{{ preview.conflicts.length }} conflito(s) de fatos para revisão</li> }
+              </ul>
+            </div>
+          }
+          @if (mergeCharacterError()) { <p class="modal-error visible" role="alert">{{ mergeCharacterError() }}</p> }
+          <div class="modal-actions">
+            <button type="button" (click)="mergeCharacterSource.set(null)">Cancelar</button>
+            @if (!mergeCharacterPreview()) {
+              <button type="button" class="btn btn-primary" [disabled]="mergeCharacterBusy() || !mergeCharacterTargetId()" (click)="previewCharacterMerge()">{{ mergeCharacterBusy() ? 'Analisando…' : 'Ver prévia' }}</button>
+            } @else {
+              <button type="button" class="btn btn-primary" [disabled]="mergeCharacterBusy()" (click)="confirmCharacterMerge()">{{ mergeCharacterBusy() ? 'Unificando…' : 'Confirmar unificação' }}</button>
+            }
+          </div>
+        </section>
+      </div>
     }
 
     @if (importModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeImportModal()">
         <section class="app-modal import-modal" role="dialog" aria-modal="true" aria-labelledby="import-work-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeImportModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeImportModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">IMPORTAÇÃO</p>
           <h2 id="import-work-title">Importar manuscrito</h2>
 
@@ -1108,7 +1698,7 @@ interface ImportPreviewResponse {
     @if (duplicateWorkTarget(); as target) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeDuplicateWorkModal()">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="duplicate-work-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeDuplicateWorkModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeDuplicateWorkModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">CONFIRMAÇÃO</p>
           <h2 id="duplicate-work-modal-title">Duplicar manuscrito</h2>
           <p>Deseja criar uma cópia completa do manuscrito <strong>{{ target.title }}</strong>, incluindo estrutura e capítulos?</p>
@@ -1124,7 +1714,7 @@ interface ImportPreviewResponse {
     @if (deleteChapterTarget(); as target) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeDeleteChapterModal()">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="delete-chapter-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeDeleteChapterModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeDeleteChapterModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">CONFIRMAÇÃO</p>
           <h2 id="delete-chapter-modal-title">Excluir capítulo</h2>
           <p>Tem certeza que deseja excluir o capítulo <strong>{{ target.title }}</strong>?</p>
@@ -1137,10 +1727,49 @@ interface ImportPreviewResponse {
       </div>
     }
 
+    @if (removePartTarget(); as partTarget) {
+      <div class="app-modal-backdrop" role="presentation" (click)="closeRemovePartModal()">
+        <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="remove-part-modal-title" (click)="$event.stopPropagation()">
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeRemovePartModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+          <p class="eyebrow">ESTRUTURA</p>
+          <h2 id="remove-part-modal-title">Remover separador de parte</h2>
+          <p>Deseja remover o separador <strong>{{ partTarget.title }}</strong>? Os capítulos desta parte serão mantidos como capítulos sem parte, sem perda de conteúdo.</p>
+          <p class="modal-error" [class.visible]="removePartError()">{{ removePartError() }}</p>
+          <div class="modal-actions">
+            <button type="button" (click)="closeRemovePartModal()">Cancelar</button>
+            <button class="btn btn-primary" type="button" [disabled]="removingPart()" (click)="confirmRemovePart()">{{ removingPart() ? 'Removendo...' : 'Remover separador' }}</button>
+          </div>
+        </section>
+      </div>
+    }
+
+    @if (moveChapterTarget(); as moveTarget) {
+      <div class="app-modal-backdrop" role="presentation" (click)="closeMoveChapterModal()">
+        <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="move-chapter-modal-title" (click)="$event.stopPropagation()">
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeMoveChapterModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+          <p class="eyebrow">ESTRUTURA</p>
+          <h2 id="move-chapter-modal-title">Mover capítulo</h2>
+          <p>Escolha o destino para <strong>{{ moveTarget.chapter.title }}</strong>:</p>
+          <label for="move-chapter-dest">Parte de destino</label>
+          <select id="move-chapter-dest" class="workspace-name-input" [value]="moveChapterDestPartId()" (change)="moveChapterDestPartId.set($any($event.target).value)">
+            <option value="">Sem parte (raiz)</option>
+            @for (part of outline()?.parts ?? []; track part.id) {
+              <option [value]="part.id">{{ part.title }}</option>
+            }
+          </select>
+          <p class="modal-error" [class.visible]="moveChapterError()">{{ moveChapterError() }}</p>
+          <div class="modal-actions">
+            <button type="button" (click)="closeMoveChapterModal()">Cancelar</button>
+            <button class="btn btn-primary" type="button" [disabled]="reorderingSection()" (click)="confirmMoveChapter()">{{ reorderingSection() ? 'Movendo...' : 'Mover capítulo' }}</button>
+          </div>
+        </section>
+      </div>
+    }
+
     @if (deleteWorkTarget(); as target) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeDeleteWorkModal()">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="delete-work-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeDeleteWorkModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeDeleteWorkModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">CONFIRMAÇÃO</p>
           <h2 id="delete-work-modal-title">Apagar manuscrito</h2>
           <p>Tem certeza que deseja apagar o manuscrito <strong>{{ target.title }}</strong>? Esta ação removerá o manuscrito da listagem.</p>
@@ -1156,7 +1785,7 @@ interface ImportPreviewResponse {
     @if (createWorkModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeCreateWorkModal()">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="create-work-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeCreateWorkModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeCreateWorkModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">NOVO MANUSCRITO</p>
           <h2 id="create-work-title">Criar manuscrito</h2>
           <p>Defina o título, o gênero e os autores da obra.</p>
@@ -1194,7 +1823,7 @@ interface ImportPreviewResponse {
     @if (sectionModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeSectionModal()">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="section-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeSectionModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeSectionModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">ESTRUTURA DO MANUSCRITO</p>
           <h2 id="section-modal-title">{{ sectionModalLabel() }}</h2>
           <label for="section-title">Título</label>
@@ -1211,7 +1840,7 @@ interface ImportPreviewResponse {
     @if (shortcutsOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="shortcutsOpen.set(false)">
         <section class="app-modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="shortcutsOpen.set(false)">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="shortcutsOpen.set(false)"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">EDITOR</p>
           <h2 id="shortcuts-title">Atalhos de teclado</h2>
           <p>Referência: Microsoft Word em português do Brasil. Os comandos só atuam dentro do editor.</p>
@@ -1227,7 +1856,7 @@ interface ImportPreviewResponse {
     @if (footnoteModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="closeFootnoteModal()">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="footnote-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeFootnoteModal()">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="closeFootnoteModal()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">MANUSCRITO</p>
           <h2 id="footnote-modal-title">{{ editingFootnoteId() ? 'Editar nota de rodapé' : 'Inserir nota de rodapé' }}</h2>
           <label for="footnote-text">Texto da nota de rodapé</label>
@@ -1247,7 +1876,7 @@ interface ImportPreviewResponse {
     @if (exportModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="exportModalOpen.set(false)">
         <section class="app-modal export-modal" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="exportModalOpen.set(false)">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="exportModalOpen.set(false)"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">EXPORTAÇÃO</p>
           <h2 id="export-modal-title">Exportar manuscrito</h2>
           <p>Escolha o formato desejado para baixar a obra.</p>
@@ -1346,7 +1975,7 @@ interface ImportPreviewResponse {
     @if (pageSettingsModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="pageSettingsModalOpen.set(false)">
         <section class="app-modal page-settings-modal" role="dialog" aria-modal="true" aria-labelledby="page-settings-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="pageSettingsModalOpen.set(false)">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="pageSettingsModalOpen.set(false)"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">DIAGRAMAÇÃO EDITORIAL</p>
           <h2 id="page-settings-title">Página, margens e cabeçalho</h2>
 
@@ -1788,7 +2417,7 @@ interface ImportPreviewResponse {
     @if (dictionariesModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="dictionariesModalOpen.set(false)">
         <section class="app-modal page-settings-modal" role="dialog" aria-modal="true" aria-labelledby="dict-modal-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="dictionariesModalOpen.set(false)">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="dictionariesModalOpen.set(false)"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">REVISÃO ORTOGRÁFICA</p>
           <h2 id="dict-modal-title">Dicionários personalizados</h2>
           <div class="context-tabs" role="tablist">
@@ -1817,7 +2446,7 @@ interface ImportPreviewResponse {
     @if (reviewSettingsModalOpen()) {
       <div class="app-modal-backdrop" role="presentation" (click)="reviewSettingsModalOpen.set(false)">
         <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="review-settings-title" (click)="$event.stopPropagation()">
-          <button class="modal-close" type="button" aria-label="Fechar" (click)="reviewSettingsModalOpen.set(false)">×</button>
+          <button class="modal-close" type="button" aria-label="Fechar" (click)="reviewSettingsModalOpen.set(false)"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
           <p class="eyebrow">REVISÃO ORTOGRÁFICA E GRAMATICAL</p>
           <h2 id="review-settings-title">Idioma e regras</h2>
           <label for="review-lang">Idioma da revisão</label>
@@ -1856,7 +2485,10 @@ export class ManuscriptsPageComponent {
   protected readonly state = inject(AppStateService);
 
   protected readonly editorHost = viewChild<ElementRef<HTMLElement>>('editorHost');
+  protected readonly editorToolbar = viewChild<ElementRef<HTMLDivElement>>('editorToolbar');
   protected readonly paperHost = viewChild<ElementRef<HTMLElement>>('paperHost');
+  protected readonly authorContentEditor = viewChild<ElementRef<HTMLDivElement>>('authorContentEditor');
+  protected readonly chatThread = viewChild<ElementRef<HTMLDivElement>>('chatThread');
 
   protected readonly workId = signal<string | null>(null);
   protected readonly works = signal<Work[]>([]);
@@ -1878,6 +2510,13 @@ export class ManuscriptsPageComponent {
   protected readonly deleteChapterTarget = signal<SectionNode | null>(null);
   protected readonly deletingChapter = signal(false);
   protected readonly deleteChapterError = signal('');
+  protected readonly removePartTarget = signal<SectionNode | null>(null);
+  protected readonly removingPart = signal(false);
+  protected readonly removePartError = signal('');
+  protected readonly moveChapterTarget = signal<{ chapter: SectionNode; currentPartId: string | null } | null>(null);
+  protected readonly moveChapterDestPartId = signal('');
+  protected readonly moveChapterError = signal('');
+  protected readonly reorderingSection = signal(false);
 
   protected readonly importModalOpen = signal(false);
   protected readonly importSelectedFile = signal<File | null>(null);
@@ -1908,12 +2547,99 @@ export class ManuscriptsPageComponent {
 
   protected readonly treePanelOpen = signal(true);
   protected readonly contextPanelOpen = signal(true);
-  protected readonly contextTab = signal<'notes' | 'review' | 'refs' | 'ai'>('notes');
+  protected readonly contextPanelExpanded = signal(false);
+  protected readonly contextTab = signal<'notes' | 'review' | 'refs' | 'content' | 'chapter' | 'chat'>('notes');
+  protected readonly workContentLoading = signal(false);
+  protected readonly workContent = signal<{
+    entities: Array<{ id: string; name: string; kind: string; aliases: string[]; appearances: Array<{ sectionId: string; title: string; chunkCount: number; chunks: Array<{ id: string; chunkIndex: number; chunkType: string; content: string; surfaceText: string; sourceOffset: number }> }> }>;
+    events: Array<{ id: string; title: string; category: string; description: string; certainty: string; approvalStatus: string; sectionId: string; sectionTitle: string }>;
+    loadedChapterCount: number;
+    staleChapterCount: number;
+  } | null>(null);
+  private workContentWorkId = '';
+  private pendingSourceExcerpt: { sectionId: string; text: string; sourceOffset?: number } | null = null;
+  protected readonly chapterContext = signal<{
+    status: 'NOT_CONTEXTUALIZED' | 'READY' | 'STALE';
+    summary?: string;
+    chunkCount: number;
+    chunkTypes: Record<string, number>;
+    entityCount: number;
+    eventCount: number;
+    relationCount: number;
+    entities: Array<{ entityId?: string; name: string; kind: string; mentions: number; aliases?: string[] }>;
+    events: Array<{ eventType?: string; action: string; summary: string; participants: string[]; participantEntityIds?: string[]; certainty: string }>;
+    relations: Array<{ source: string; target: string; kind: string; evidence: string }>;
+  } | null>(null);
+  protected readonly mergeCharacterSource = signal<{ id: string; name: string } | null>(null);
+  protected readonly mergeCharacterTargetId = signal('');
+  protected readonly mergeCharacterCandidates = signal<Array<{ id: string; name: string }>>([]);
+  protected readonly mergeCharacterPreview = signal<{ aliasCount: number; mentionCount: number; chunkReferenceCount: number; eventParticipantCount: number; relationshipCount: number; conflicts: unknown[] } | null>(null);
+  protected readonly mergeCharacterBusy = signal(false);
+  protected readonly mergeCharacterError = signal('');
+  protected readonly mergeCharacterSuccess = signal('');
+  protected readonly mergeCharacterMergeId = signal('');
+  protected readonly contextualizingAll = signal(false);
+  protected readonly contextualizeAllMessage = signal('');
+  protected readonly contextualizeProgress = signal<{ current: number; total: number; label: string; percent: number } | null>(null);
+  protected readonly contextualizeError = signal('');
+  protected readonly contextualizationJobId = signal<string | null>(null);
+  protected readonly contextualizeCanceling = signal(false);
+  protected readonly contextualizeCancelRequested = signal(false);
+  protected readonly chatMessages = signal<Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    sources?: Array<{ sectionId: string; chapterTitle: string; chunkIndex: number; source: string; excerpt: string }>;
+  }>>([]);
+  protected readonly chatDraft = signal('');
+  protected readonly chatSending = signal(false);
+  protected readonly chatError = signal('');
   protected readonly chapterNotes = signal('');
+  protected readonly authorReferences = signal<AuthorReferenceItem[]>([]);
+  protected readonly authorReferencesLoading = signal(false);
+  protected readonly authorNotes = signal<AuthorChapterNote[]>([]);
+  protected readonly authorNotesLoading = signal(false);
+  protected readonly authorContentModal = signal<'reference' | 'note' | null>(null);
+  protected readonly authorContentEditingId = signal<string | null>(null);
+  protected readonly authorContentType = signal<AuthorReferenceType>('CHARACTER');
+  protected readonly authorContentLinkedEntityId = signal('');
+  protected readonly authorTextColor = signal('#25243a');
+  protected readonly authorFontSizes = [9, 10, 11, 12, 14, 16, 18, 24, 36];
+  protected readonly authorContentTitle = signal('');
+  protected readonly authorContentHTML = signal('');
+  protected readonly authorContentSaving = signal(false);
+  protected readonly authorContentError = signal('');
+  protected readonly referenceLinkTargets = signal<Record<string, string | undefined>>({});
+  protected readonly referenceLinkErrors = signal<Record<string, string>>({});
+  private authorReferencesRequest = 0;
+  private authorNotesRequest = 0;
 
   protected readonly reviewMenuOpen = signal(false);
+  protected readonly caseMenuOpen = signal(false);
+  protected readonly textColorMenuOpen = signal(false);
+  protected readonly highlightColorMenuOpen = signal(false);
+  protected readonly orderedListMenuOpen = signal(false);
+  protected readonly orderedListFormat = signal<'decimal' | 'lower-alpha' | 'upper-alpha' | 'lower-roman' | 'upper-roman'>('decimal');
+  protected readonly orderedListSeparator = signal<'.' | ')' | '-'>('.');
+  protected readonly orderedListStart = signal(1);
+  protected readonly pasteMenuOpen = signal(false);
+  protected readonly compactToolbarGroup = signal<string | null>(null);
+  protected readonly compactToolbarOverride = signal<'compact' | 'expanded' | null>(null);
+  protected readonly autoCompactToolbar = signal(false);
+  protected readonly compactToolbarMode = computed(() => {
+    const override = this.compactToolbarOverride();
+    return override ? override === 'compact' : this.autoCompactToolbar();
+  });
+  protected readonly compactToolbarPosition = signal({ left: 8, top: 120, maxWidth: 520, maxHeight: 480 });
+  protected readonly toolbarColorPalette = ['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#d9d9d9', '#f3f3f3', '#ffffff', '#c00000', '#ff0000', '#ffc000', '#ffff00', '#92d050', '#00b050', '#00b0f0', '#0070c0', '#002060', '#7030a0'];
+  protected readonly highlightPalette = ['#fff2cc', '#ffe699', '#ffd966', '#fff176', '#d9ead3', '#b6d7a8', '#cfe2f3', '#9fc5e8', '#d9d2e9', '#b4a7d6', '#f4cccc', '#ea9999'];
+  protected readonly toolbarPopupPosition = signal({ left: 8, top: 120, maxHeight: 260 });
   protected readonly reviewAvailable = signal(true);
   protected readonly reviewLoading = signal(false);
+  protected readonly styleReviewLoading = signal(false);
+  protected readonly styleReviewError = signal('');
+  protected readonly styleReport = signal<StyleEditorialReport | null>(null);
+  protected readonly styleReviewModel = signal('');
+  protected readonly stylePatterns = signal<StyleReviewPattern[]>([]);
   protected readonly reviewFilter = signal<'all' | ReviewCategory>('all');
   protected readonly chapterMatches = signal<ReviewMatch[]>([]);
   protected readonly fullReviewJob = signal<ManuscriptReviewJob | null>(null);
@@ -1931,9 +2657,11 @@ export class ManuscriptsPageComponent {
 
   protected readonly allMatchesForFilter = computed(() => {
     const job = this.fullReviewJob();
-    const list: ReviewMatch[] = job && job.results.length > 0
+    const jobMatches: ReviewMatch[] = job && job.results.length > 0
       ? job.results.flatMap((ch) => ch.matches.map((m) => ({ ...m, chapterId: ch.chapterId, chapterTitle: ch.chapterTitle })))
       : this.chapterMatches();
+    const localStyleMatches = this.chapterMatches().filter((match) => match.ruleId.startsWith('AI_STYLE:'));
+    const list = [...new Map([...jobMatches, ...localStyleMatches].map((match) => [match.id, match])).values()];
     const ignoredIds = this.ignoredOccurrences();
     const ignoredW = this.ignoredWords();
     return list.filter((m) => !ignoredIds.has(m.id) && !ignoredW.has((m.matchedText || '').toLowerCase()));
@@ -1956,6 +2684,7 @@ export class ManuscriptsPageComponent {
   protected readonly editorVersion = signal(1);
   protected readonly editorText = signal('');
   protected readonly saveStatus = signal('Pronto');
+  protected readonly autosaveEnabled = signal(this.readAutosavePreference());
   protected readonly recoveredDraftNotice = signal('');
   protected readonly shortcutsOpen = signal(false);
   protected readonly wordCount = signal(0);
@@ -1965,6 +2694,32 @@ export class ManuscriptsPageComponent {
   protected readonly editingChapterTitle = signal(false);
   protected readonly chapterTitleDraft = signal('');
   private readonly chapterTitleInput = viewChild<ElementRef<HTMLInputElement>>('chapterTitleInput');
+
+  private readAutosavePreference(): boolean {
+    try {
+      return localStorage.getItem('bear-lore.manuscript.autosave') !== 'false';
+    } catch {
+      return true;
+    }
+  }
+
+  protected toggleAutosave(): void {
+    const enabled = !this.autosaveEnabled();
+    this.autosaveEnabled.set(enabled);
+    try {
+      localStorage.setItem('bear-lore.manuscript.autosave', String(enabled));
+    } catch {
+      // The preference remains available for the current session if storage is unavailable.
+    }
+    if (this.autosaveTimer) {
+      clearTimeout(this.autosaveTimer);
+      this.autosaveTimer = null;
+    }
+    const chapter = this.selectedChapter();
+    if (enabled && chapter && this.saveStatus() === 'Rascunho') {
+      this.scheduleChapterAutosave(chapter.id, this.editor?.getText() ?? this.editorText());
+    }
+  }
   protected readonly editingWorkTitle = signal(false);
   protected readonly workTitleInlineDraft = signal('');
   private readonly workTitleInput = viewChild<ElementRef<HTMLInputElement>>('workTitleInput');
@@ -2110,7 +2865,10 @@ export class ManuscriptsPageComponent {
   protected readonly exportSelectedIds = signal<string[]>([]);
   protected readonly exporting = signal(false);
   protected readonly showFormattingMarks = signal(false);
-  protected readonly showBreakMarkers = signal(true);
+  protected readonly showBreakMarkers = signal(false);
+  protected readonly formatPainterArmed = signal(false);
+  protected readonly highlightColor = signal('#fff176');
+  private formatPainterSnapshot: FormatPainterSnapshot | null = null;
 
   protected readonly footnotes = signal<FootnoteItem[]>([]);
   protected readonly footnoteModalOpen = signal(false);
@@ -2137,37 +2895,58 @@ export class ManuscriptsPageComponent {
   private wasHidden = true;
 
   protected readonly editorCommands: EditorCommand[] = [
-    { id: 'bold', label: 'Negrito', shortcut: 'Ctrl+N', icon: 'B', run: () => this.editorChain()?.toggleBold().run() },
-    { id: 'italic', label: 'Itálico', shortcut: 'Ctrl+I', icon: 'I', run: () => this.editorChain()?.toggleItalic().run() },
-    { id: 'underline', label: 'Sublinhado', shortcut: 'Ctrl+U', icon: 'U', run: () => this.editorChain()?.toggleUnderline().run() },
-    { id: 'save', label: 'Salvar', shortcut: 'Ctrl+S', icon: 'Salvar', run: () => this.saveNow() },
-    { id: 'paragraph', label: 'Parágrafo', shortcut: 'Ctrl+0', icon: '¶', run: () => this.editorChain()?.setParagraph().run() },
-    { id: 'heading1', label: 'Título 1', shortcut: 'Ctrl+Alt+1', icon: 'H1', run: () => this.editorChain()?.toggleHeading({ level: 1 }).run() },
-    { id: 'heading2', label: 'Título 2', shortcut: 'Ctrl+Alt+2', icon: 'H2', run: () => this.editorChain()?.toggleHeading({ level: 2 }).run() },
-    { id: 'heading3', label: 'Título 3', shortcut: 'Ctrl+Alt+3', icon: 'H3', run: () => this.editorChain()?.toggleHeading({ level: 3 }).run() },
-    { id: 'indentFirstLine', label: 'Recuo na primeira linha', shortcut: 'Ctrl+M', icon: '↦¶', run: () => this.editorChain()?.updateAttributes('paragraph', { indent: true }).run() },
-    { id: 'noIndent', label: 'Sem recuo', shortcut: 'Ctrl+Shift+M', icon: '¶̸', run: () => this.editorChain()?.updateAttributes('paragraph', { indent: false }).run() },
-    { id: 'alignLeft', label: 'Alinhar à esquerda', shortcut: 'Ctrl+L', icon: '≡←', run: () => this.editorChain()?.setTextAlign('left').run() },
-    { id: 'alignCenter', label: 'Centralizar', shortcut: 'Ctrl+E', icon: '≡', run: () => this.editorChain()?.setTextAlign('center').run() },
-    { id: 'alignRight', label: 'Alinhar à direita', shortcut: 'Ctrl+R', icon: '≡→', run: () => this.editorChain()?.setTextAlign('right').run() },
-    { id: 'alignJustify', label: 'Justificar', shortcut: 'Ctrl+J', icon: '☷', run: () => this.editorChain()?.setTextAlign('justify').run() },
-    { id: 'emdash', label: 'Inserir travessão', shortcut: 'Shift+Alt+- / Ctrl+Alt+-', icon: '—', run: () => this.editorChain()?.insertContent('—').run() },
-    { id: 'lineBreak', label: 'Quebra de linha', shortcut: 'Shift+Enter', icon: '↵', run: () => this.editorChain()?.setHardBreak().run() },
-    { id: 'pageBreak', label: 'Quebra de página', shortcut: 'Ctrl+Enter', icon: '↳', run: () => this.insertEditorialBreak('page') },
-    { id: 'footnote', label: 'Nota de rodapé', shortcut: 'Ctrl+Alt+F', icon: '†', run: () => this.openFootnoteModal() },
-    { id: 'clearFormatting', label: 'Limpar formatação', shortcut: 'Ctrl+Espaço', icon: 'Tx', run: () => this.editorChain()?.unsetAllMarks().clearNodes().run() },
-    { id: 'undo', label: 'Desfazer', shortcut: 'Ctrl+Z', icon: '↶', run: () => this.editorChain()?.undo().run() },
-    { id: 'redo', label: 'Refazer', shortcut: 'Ctrl+Y', icon: '↷', run: () => this.editorChain()?.redo().run() },
+    { id: 'bold', label: 'Negrito', shortcut: 'Ctrl+N', icon: 'format_bold', run: () => this.editorChain()?.toggleBold().run() },
+    { id: 'italic', label: 'Itálico', shortcut: 'Ctrl+I', icon: 'format_italic', run: () => this.editorChain()?.toggleItalic().run() },
+    { id: 'underline', label: 'Sublinhado', shortcut: 'Ctrl+U', icon: 'format_underlined', run: () => this.editorChain()?.toggleUnderline().run() },
+    { id: 'save', label: 'Salvar', shortcut: 'Ctrl+S', icon: 'save', run: () => this.saveNow() },
+    { id: 'paragraph', label: 'Parágrafo', shortcut: 'Ctrl+0', icon: 'format_paragraph', run: () => this.editorChain()?.setParagraph().run() },
+    { id: 'heading1', label: 'Título 1', shortcut: 'Ctrl+Alt+1', icon: 'title', run: () => this.editorChain()?.toggleHeading({ level: 1 }).run() },
+    { id: 'heading2', label: 'Título 2', shortcut: 'Ctrl+Alt+2', icon: 'title', run: () => this.editorChain()?.toggleHeading({ level: 2 }).run() },
+    { id: 'heading3', label: 'Título 3', shortcut: 'Ctrl+Alt+3', icon: 'title', run: () => this.editorChain()?.toggleHeading({ level: 3 }).run() },
+    { id: 'indentFirstLine', label: 'Recuo na primeira linha', shortcut: 'Ctrl+M', icon: 'format_indent_increase', run: () => this.editorChain()?.updateAttributes('paragraph', { indent: true }).run() },
+    { id: 'noIndent', label: 'Sem recuo', shortcut: 'Ctrl+Shift+M', icon: 'format_indent_decrease', run: () => this.editorChain()?.updateAttributes('paragraph', { indent: false }).run() },
+    { id: 'alignLeft', label: 'Alinhar à esquerda', shortcut: 'Ctrl+L', icon: 'format_align_left', run: () => this.editorChain()?.setTextAlign('left').run() },
+    { id: 'alignCenter', label: 'Centralizar', shortcut: 'Ctrl+E', icon: 'format_align_center', run: () => this.editorChain()?.setTextAlign('center').run() },
+    { id: 'alignRight', label: 'Alinhar à direita', shortcut: 'Ctrl+R', icon: 'format_align_right', run: () => this.editorChain()?.setTextAlign('right').run() },
+    { id: 'alignJustify', label: 'Justificar', shortcut: 'Ctrl+J', icon: 'format_align_justify', run: () => this.editorChain()?.setTextAlign('justify').run() },
+    { id: 'emdash', label: 'Inserir travessão', shortcut: 'Shift+Alt+- / Ctrl+Alt+-', icon: 'remove', run: () => this.editorChain()?.insertContent('—').run() },
+    { id: 'lineBreak', label: 'Quebra de linha', shortcut: 'Shift+Enter', icon: 'subdirectory_arrow_right', run: () => this.editorChain()?.setHardBreak().run() },
+    { id: 'pageBreak', label: 'Quebra de página', shortcut: 'Ctrl+Enter', icon: 'note_add', run: () => this.insertEditorialBreak('page') },
+    { id: 'footnote', label: 'Nota de rodapé', shortcut: 'Ctrl+Alt+F', icon: 'superscript', run: () => this.openFootnoteModal() },
+    { id: 'bulletList', label: 'Lista não numerada', shortcut: 'Ctrl+Shift+8', icon: 'format_list_bulleted', run: () => this.editorChain()?.toggleBulletList().run() },
+    { id: 'orderedList', label: 'Lista numerada', shortcut: 'Ctrl+Shift+7', icon: 'format_list_numbered', run: () => this.editorChain()?.toggleOrderedList().run() },
+    { id: 'clearFormatting', label: 'Limpar formatação', shortcut: 'Ctrl+Espaço', icon: 'format_clear', run: () => this.editorChain()?.unsetAllMarks().clearNodes().run() },
+    { id: 'undo', label: 'Desfazer', shortcut: 'Ctrl+Z', icon: 'undo', run: () => this.editorChain()?.undo().run() },
+    { id: 'redo', label: 'Refazer', shortcut: 'Ctrl+Y', icon: 'redo', run: () => this.editorChain()?.redo().run() },
   ];
 
   protected readonly toolbarCommands = this.editorCommands.filter((c) => c.id !== 'save');
   protected readonly inlineCommands = this.editorCommands.filter((c) => ['bold', 'italic', 'underline'].includes(c.id));
-  protected readonly structureCommands = this.editorCommands.filter((c) => ['paragraph', 'heading1', 'heading2', 'heading3', 'indentFirstLine', 'noIndent'].includes(c.id));
+  protected readonly structureCommands = this.editorCommands.filter((c) => ['paragraph', 'heading1', 'heading2', 'heading3'].includes(c.id));
+  protected readonly layoutParagraphCommands = this.editorCommands.filter((c) => ['indentFirstLine', 'noIndent'].includes(c.id));
   protected readonly alignCommands = this.editorCommands.filter((c) => ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify'].includes(c.id));
   protected readonly insertCommands = this.editorCommands.filter((c) => ['emdash', 'lineBreak', 'pageBreak', 'footnote', 'clearFormatting'].includes(c.id));
   protected readonly historyCommands = this.editorCommands.filter((c) => ['undo', 'redo'].includes(c.id));
 
   constructor() {
+    effect(() => {
+      const toolbar = this.editorToolbar()?.nativeElement;
+      if (!toolbar || typeof ResizeObserver === 'undefined') return;
+      const measureOverflow = () => {
+        const wasCompact = toolbar.classList.contains('compact-toolbar');
+        toolbar.classList.remove('compact-toolbar');
+        toolbar.classList.add('measure-overflow');
+        const needsCompactMode = toolbar.scrollWidth > toolbar.clientWidth + 6;
+        toolbar.classList.remove('measure-overflow');
+        if (wasCompact) toolbar.classList.add('compact-toolbar');
+        this.autoCompactToolbar.set(needsCompactMode);
+      };
+      const observer = new ResizeObserver(measureOverflow);
+      observer.observe(toolbar);
+      measureOverflow();
+      this.destroyRef.onDestroy(() => observer.disconnect());
+    });
+
     this.route.paramMap.subscribe((params) => {
       const id = params.get('workId');
       this.workId.set(id);
@@ -2503,6 +3282,159 @@ export class ManuscriptsPageComponent {
     });
   }
 
+  protected openRemovePartModal(part: SectionNode): void {
+    this.removePartError.set('');
+    this.removePartTarget.set(part);
+  }
+
+  protected closeRemovePartModal(): void {
+    if (this.removingPart()) return;
+    this.removePartTarget.set(null);
+    this.removePartError.set('');
+  }
+
+  protected confirmRemovePart(): void {
+    const target = this.removePartTarget();
+    const msId = this.manuscriptId();
+    if (!target || !msId || this.removingPart()) return;
+    if (this.saveStatus() === 'Rascunho') this.saveNow();
+    this.removingPart.set(true);
+    this.removePartError.set('');
+    this.state.getTechnicalSession().subscribe({
+      next: (session) => {
+        this.http.post(`/api/sections/${target.id}/archive`, {}, { headers: { 'X-CSRF-Token': session.csrfToken } }).subscribe({
+          next: () => {
+            this.removingPart.set(false);
+            this.removePartTarget.set(null);
+            if (this.selectedPartId() === target.id) {
+              this.selectedPartId.set(null);
+            }
+            this.fetchOutline(msId, false);
+          },
+          error: () => {
+            this.removingPart.set(false);
+            this.removePartError.set('Não foi possível remover o separador de parte.');
+          },
+        });
+      },
+      error: () => {
+        this.removingPart.set(false);
+        this.removePartError.set('Sua sessão expirou. Entre novamente.');
+      },
+    });
+  }
+
+  protected openMoveChapterModal(chapter: SectionNode, part: SectionNode | null): void {
+    this.moveChapterError.set('');
+    this.moveChapterDestPartId.set(part?.id ?? '');
+    this.moveChapterTarget.set({ chapter, currentPartId: part?.id ?? null });
+  }
+
+  protected closeMoveChapterModal(): void {
+    if (this.reorderingSection()) return;
+    this.moveChapterTarget.set(null);
+    this.moveChapterError.set('');
+  }
+
+  protected confirmMoveChapter(): void {
+    const target = this.moveChapterTarget();
+    const msId = this.manuscriptId();
+    const out = this.outline();
+    if (!target || !msId || !out || this.reorderingSection()) return;
+    const destId = this.moveChapterDestPartId() || null;
+    if (destId === target.currentPartId) {
+      this.closeMoveChapterModal();
+      return;
+    }
+    if (this.saveStatus() === 'Rascunho') this.saveNow();
+    const destSiblings = destId
+      ? (out.parts.find((p) => p.id === destId)?.children ?? [])
+      : out.chapters;
+    this.reorderingSection.set(true);
+    this.moveChapterError.set('');
+    this.state.getTechnicalSession().subscribe({
+      next: (session) => {
+        this.http.put<SectionNode>(
+          `/api/sections/${target.chapter.id}/position`,
+          { parentId: destId, position: destSiblings.length, expectedVersion: target.chapter.version },
+          { headers: { 'X-CSRF-Token': session.csrfToken } },
+        ).subscribe({
+          next: () => {
+            this.reorderingSection.set(false);
+            this.moveChapterTarget.set(null);
+            if (this.selectedChapter()?.id === target.chapter.id) {
+              this.selectedPartId.set(destId);
+            }
+            this.fetchOutline(msId, false);
+          },
+          error: () => {
+            this.reorderingSection.set(false);
+            this.moveChapterError.set('Não foi possível mover o capítulo.');
+          },
+        });
+      },
+      error: () => {
+        this.reorderingSection.set(false);
+        this.moveChapterError.set('Sua sessão expirou. Entre novamente.');
+      },
+    });
+  }
+
+  protected movePart(part: SectionNode, delta: -1 | 1): void {
+    const out = this.outline();
+    const msId = this.manuscriptId();
+    if (!out || !msId || this.reorderingSection()) return;
+    const idx = out.parts.findIndex((p) => p.id === part.id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= out.parts.length) return;
+    if (this.saveStatus() === 'Rascunho') this.saveNow();
+    this.reorderingSection.set(true);
+    this.state.getTechnicalSession().subscribe({
+      next: (session) => {
+        this.http.put<SectionNode>(
+          `/api/sections/${part.id}/position`,
+          { parentId: null, position: nextIdx, expectedVersion: part.version },
+          { headers: { 'X-CSRF-Token': session.csrfToken } },
+        ).subscribe({
+          next: () => {
+            this.reorderingSection.set(false);
+            this.fetchOutline(msId, false);
+          },
+          error: () => this.reorderingSection.set(false),
+        });
+      },
+      error: () => this.reorderingSection.set(false),
+    });
+  }
+
+  protected moveChapter(chapter: SectionNode, part: SectionNode | null, delta: -1 | 1): void {
+    const out = this.outline();
+    const msId = this.manuscriptId();
+    if (!out || !msId || this.reorderingSection()) return;
+    const list = part ? (part.children ?? []) : out.chapters;
+    const idx = list.findIndex((c) => c.id === chapter.id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
+    if (this.saveStatus() === 'Rascunho') this.saveNow();
+    this.reorderingSection.set(true);
+    this.state.getTechnicalSession().subscribe({
+      next: (session) => {
+        this.http.put<SectionNode>(
+          `/api/sections/${chapter.id}/position`,
+          { parentId: part?.id ?? null, position: nextIdx, expectedVersion: chapter.version },
+          { headers: { 'X-CSRF-Token': session.csrfToken } },
+        ).subscribe({
+          next: () => {
+            this.reorderingSection.set(false);
+            this.fetchOutline(msId, false);
+          },
+          error: () => this.reorderingSection.set(false),
+        });
+      },
+      error: () => this.reorderingSection.set(false),
+    });
+  }
+
   protected openDeleteChapterModal(chapter: SectionNode): void {
     this.deleteChapterError.set('');
     this.deleteChapterTarget.set(chapter);
@@ -2679,7 +3611,23 @@ export class ManuscriptsPageComponent {
               next: (ms) => {
                 this.manuscriptId.set(ms.id);
                 this.loadManuscriptLayoutAndTemplates(ms.id);
-                this.fetchOutline(ms.id, true);
+                const querySectionId = this.route.snapshot.queryParamMap.get('sectionId') || undefined;
+                const savedSectionId = typeof localStorage !== 'undefined' ? (localStorage.getItem(`bear-lore.lastSection.${workId}`) || undefined) : undefined;
+                const targetSectionId = querySectionId ?? savedSectionId;
+                if (targetSectionId && typeof localStorage !== 'undefined') {
+                  try {
+                    const rawPara = localStorage.getItem(`bear-lore.lastParagraph.${workId}`);
+                    if (rawPara) {
+                      const parsed = JSON.parse(rawPara) as { sectionId?: string; text?: string };
+                      if (parsed?.sectionId === targetSectionId && parsed?.text) {
+                        this.pendingSourceExcerpt = { sectionId: targetSectionId, text: parsed.text };
+                      }
+                    }
+                  } catch {
+                    // ignore malformed local cursor cache
+                  }
+                }
+                this.fetchOutline(ms.id, true, targetSectionId);
               },
               error: () => {
                 this.outlineError.set('Não foi possível inicializar o manuscrito.');
@@ -2763,13 +3711,24 @@ export class ManuscriptsPageComponent {
   }
 
   protected selectChapter(chapter: SectionNode, part: SectionNode | null): void {
+    this.reviewDocSeq++;
+    this.styleReport.set(null);
+    this.styleReviewModel.set('');
+    this.stylePatterns.set([]);
+    this.styleReviewError.set('');
+    this.chapterMatches.set([]);
+    this.fullReviewJob.set(null);
     this.editingChapterTitle.set(false);
     this.selectedPartId.set(part?.id ?? null);
     this.selectedPartName.set(part?.title ?? null);
     this.selectedChapter.set(chapter);
+    if (typeof localStorage !== 'undefined' && this.workId()) {
+      localStorage.setItem(`bear-lore.lastSection.${this.workId()}`, chapter.id);
+    }
     this.recoveredDraftNotice.set('');
     this.saveStatus.set('Pronto');
     this.loadChapterNotes(chapter.id);
+    this.loadChapterContextualization(chapter.id);
 
     this.http.get<SceneContentResponse>(`/api/sections/${chapter.id}/content`).subscribe({
       next: (res) => {
@@ -2779,15 +3738,22 @@ export class ManuscriptsPageComponent {
           void loadLocalDraft(subject, chapter.id).then((draft) => {
             if (draft && draft.subject === subject && this.selectedChapter()?.id === chapter.id) {
               this.setEditorTextAndCounts(draft.text, this.textToDocument(draft.text));
+              this.saveStatus.set('Rascunho');
+              this.applyPendingSourceHighlight(chapter.id);
+              if (this.autosaveEnabled()) this.scheduleChapterAutosave(chapter.id, draft.text);
               this.recoveredDraftNotice.set('Rascunho local recuperado do navegador.');
               if (this.reviewPrefs().autoReview) this.scheduleAutoReview();
             } else if (this.selectedChapter()?.id === chapter.id) {
               this.setEditorContentFromJson(res.content);
+              this.saveStatus.set('Pronto');
+              this.applyPendingSourceHighlight(chapter.id);
               if (this.reviewPrefs().autoReview) this.scheduleAutoReview();
             }
           });
         } else {
           this.setEditorContentFromJson(res.content);
+          this.saveStatus.set('Pronto');
+          this.applyPendingSourceHighlight(chapter.id);
           if (this.reviewPrefs().autoReview) this.scheduleAutoReview();
         }
       },
@@ -2798,8 +3764,6 @@ export class ManuscriptsPageComponent {
     });
   }
 
-  private wasTreeOpenBeforeFocus = true;
-  private wasContextOpenBeforeFocus = true;
 
   protected scrollTabs(el: HTMLElement | null, delta: number): void {
     if (!el) return;
@@ -2816,17 +3780,24 @@ export class ManuscriptsPageComponent {
   }
 
   protected toggleFocusMode(): void {
-    const entering = !this.state.focusMode();
-    if (entering) {
-      this.wasTreeOpenBeforeFocus = this.treePanelOpen();
-      this.wasContextOpenBeforeFocus = this.contextPanelOpen();
-      this.treePanelOpen.set(false);
-      this.contextPanelOpen.set(false);
-    } else {
-      this.treePanelOpen.set(this.wasTreeOpenBeforeFocus);
-      this.contextPanelOpen.set(this.wasContextOpenBeforeFocus);
-    }
     this.state.toggleFocusMode();
+  }
+
+  protected toggleTreePanel(): void {
+    const opening = !this.treePanelOpen();
+    if (opening) {
+      this.contextPanelExpanded.set(false);
+    }
+    this.treePanelOpen.set(opening);
+  }
+
+  protected toggleContextPanelExpanded(): void {
+    const expanded = !this.contextPanelExpanded();
+    this.contextPanelExpanded.set(expanded);
+    if (expanded) {
+      this.contextPanelOpen.set(true);
+      this.treePanelOpen.set(false);
+    }
   }
 
   protected goToPrevChapter(): void {
@@ -2999,7 +3970,7 @@ export class ManuscriptsPageComponent {
 
   protected isCommandActive(id: EditorCommandId): boolean {
     if (!this.editor) return false;
-    if (id === 'bold' || id === 'italic' || id === 'underline') return this.editor.isActive(id);
+    if (id === 'bold' || id === 'italic' || id === 'underline' || id === 'bulletList' || id === 'orderedList') return this.editor.isActive(id);
     if (id === 'indentFirstLine') return this.editor.isActive('paragraph') && this.editor.getAttributes('paragraph')['indent'] !== false;
     if (id === 'noIndent') return this.editor.isActive('paragraph') && this.editor.getAttributes('paragraph')['indent'] === false;
     if (id.startsWith('heading')) return this.editor.isActive('heading', { level: Number(id.slice(-1)) });
@@ -3010,6 +3981,7 @@ export class ManuscriptsPageComponent {
     const chapter = this.selectedChapter();
     if (!chapter) return;
     if (this.autosaveTimer) clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = null;
     this.saveStatus.set('Salvando...');
     this.flushAutosave(chapter.id, this.editor?.getText() ?? this.editorText());
   }
@@ -3041,12 +4013,15 @@ export class ManuscriptsPageComponent {
       extensions: [
         StarterKit.configure({ paragraph: false }),
         DocLayoutAttrs,
+        OrderedListStyling,
         IndentedParagraph,
         InlineTextStyleMark,
+        TextHighlightMark,
         FootnoteNode,
         EditorialBreakNode,
         PaginationExtension,
         ReviewHighlightExtension,
+        SourceHighlightExtension,
         Underline,
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
       ],
@@ -3066,11 +4041,26 @@ export class ManuscriptsPageComponent {
           return false;
         },
       },
+      onSelectionUpdate: ({ editor }) => {
+        this.saveLastParagraphCursor(editor);
+      },
       onUpdate: ({ editor }) => {
         this.refreshFootnotes();
+        this.saveLastParagraphCursor(editor);
         this.onEditorInput(editor.getText());
       },
     });
+
+    const onHostMouseUp = () => {
+      if (!this.formatPainterArmed() || !this.editor) return;
+      requestAnimationFrame(() => {
+        if (this.formatPainterArmed()) {
+          this.applyFormatPainterToSelection(true);
+        }
+      });
+    };
+    host.addEventListener('mouseup', onHostMouseUp);
+    this.destroyRef.onDestroy(() => host.removeEventListener('mouseup', onHostMouseUp));
 
     const observer = new ResizeObserver(() => {
       if (this.isPaginating) return;
@@ -3090,6 +4080,24 @@ export class ManuscriptsPageComponent {
 
   private handleEditorShortcut(event: KeyboardEvent): boolean {
     if (event.isComposing) return false;
+    if (event.key === 'Escape' && (this.caseMenuOpen() || this.textColorMenuOpen() || this.highlightColorMenuOpen() || this.orderedListMenuOpen())) {
+      event.preventDefault();
+      this.caseMenuOpen.set(false);
+      this.textColorMenuOpen.set(false);
+      this.highlightColorMenuOpen.set(false);
+      this.orderedListMenuOpen.set(false);
+      return true;
+    }
+    if (event.key === 'Escape' && this.formatPainterArmed()) {
+      event.preventDefault();
+      this.formatPainterArmed.set(false);
+      return true;
+    }
+    if (event.shiftKey && event.key === 'F3' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      this.changeTextCaseWithShortcut();
+      return true;
+    }
     if (event.key === 'F7') {
       event.preventDefault();
       this.reviewCurrentChapter();
@@ -3100,7 +4108,19 @@ export class ManuscriptsPageComponent {
       this.runCommand('emdash');
       return true;
     }
+    const modifiedKey = event.key.toLowerCase();
+    if (event.ctrlKey && event.altKey && (modifiedKey === 'c' || modifiedKey === 'v')) {
+      event.preventDefault();
+      if (modifiedKey === 'c') this.copyFormattingShortcut();
+      else this.pasteFormattingShortcut();
+      return true;
+    }
     if (event.getModifierState('AltGraph')) return false;
+    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && modifiedKey === 'a') {
+      event.preventDefault();
+      this.transformSelectedText('uppercase');
+      return true;
+    }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       this.runCommand('footnote');
@@ -3463,20 +4483,158 @@ export class ManuscriptsPageComponent {
 
   protected toggleLayoutMenu(event: MouseEvent): void {
     const next = !this.layoutMenuOpen();
-    this.reviewMenuOpen.set(false);
+    this.closeToolbarMenus();
     if (next && typeof window !== 'undefined') {
       const btn = event.currentTarget as HTMLElement | null;
       if (btn) {
         const rect = btn.getBoundingClientRect();
-        const top = rect.bottom + 4;
+        const below = window.innerHeight - rect.bottom - 12;
+        const above = rect.top - 12;
+        const openBelow = below >= 180 || below >= above;
+        const maxHeight = Math.max(120, Math.min(340, openBelow ? below : above));
+        const top = openBelow ? rect.bottom + 4 : Math.max(8, rect.top - maxHeight - 4);
         this.layoutMenuPos.set({
           left: Math.max(8, Math.min(rect.left, window.innerWidth - 284)),
           top,
-          maxHeight: Math.min(340, Math.max(180, window.innerHeight - top - 32)),
+          maxHeight,
         });
       }
     }
     this.layoutMenuOpen.set(next);
+  }
+
+  protected closeToolbarMenusOnOutsideClick(event: MouseEvent): void {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.toolbar-group-toggle')) return;
+    if (this.compactToolbarGroup() && target instanceof Element && target.closest('.toolbar-group.compact-open')) return;
+    if (this.compactToolbarGroup()) {
+      this.compactToolbarGroup.set(null);
+    }
+    if (target instanceof Element && target.closest('.toolbar-palette-menu, .toolbar-case-split, .toolbar-color-split, .clipboard-paste-split, .toolbar-layout-menu-wrap, .review-toolbar-group')) return;
+    this.closeToolbarMenus();
+  }
+
+  protected toggleCompactToolbarMode(): void {
+    this.compactToolbarGroup.set(null);
+    this.compactToolbarOverride.set(this.compactToolbarMode() ? 'expanded' : 'compact');
+  }
+
+  protected toggleCompactToolbarGroup(group: string, event: MouseEvent): void {
+    if (this.compactToolbarGroup() === group) {
+      this.compactToolbarGroup.set(null);
+      return;
+    }
+    this.closeToolbarMenus();
+    if (typeof window !== 'undefined') {
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      const maxWidth = Math.min(520, window.innerWidth - 16);
+      const maxHeight = Math.min(520, window.innerHeight - 24);
+      const below = window.innerHeight - rect.bottom - 12;
+      const top = below >= Math.min(maxHeight, 280) ? rect.bottom + 4 : Math.max(8, rect.top - maxHeight - 4);
+      this.compactToolbarPosition.set({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - maxWidth - 8)),
+        top,
+        maxWidth,
+        maxHeight: Math.min(maxHeight, window.innerHeight - top - 12),
+      });
+    }
+    this.compactToolbarGroup.set(group);
+  }
+
+  private closeToolbarMenus(): void {
+    this.layoutMenuOpen.set(false);
+    this.reviewMenuOpen.set(false);
+    this.caseMenuOpen.set(false);
+    this.textColorMenuOpen.set(false);
+    this.highlightColorMenuOpen.set(false);
+    this.pasteMenuOpen.set(false);
+    this.orderedListMenuOpen.set(false);
+  }
+
+  protected toggleReviewMenu(): void {
+    const next = !this.reviewMenuOpen();
+    this.closeToolbarMenus();
+    this.reviewMenuOpen.set(next);
+  }
+
+  protected toggleToolbarPopup(menu: 'text' | 'highlight' | 'case' | 'paste' | 'orderedList', event: MouseEvent): void {
+    const current = menu === 'text' ? this.textColorMenuOpen() : menu === 'highlight' ? this.highlightColorMenuOpen() : menu === 'case' ? this.caseMenuOpen() : menu === 'orderedList' ? this.orderedListMenuOpen() : this.pasteMenuOpen();
+    this.textColorMenuOpen.set(false);
+    this.highlightColorMenuOpen.set(false);
+    this.caseMenuOpen.set(false);
+    this.pasteMenuOpen.set(false);
+    this.orderedListMenuOpen.set(false);
+    if (!current && typeof window !== 'undefined') {
+      if (menu === 'orderedList' && this.editor?.isActive('orderedList')) {
+        const attrs = this.editor.getAttributes('orderedList');
+        const fmt = attrs['listStyleType'];
+        const sep = attrs['separator'];
+        const start = Number(attrs['start']);
+        if (fmt === 'decimal' || fmt === 'lower-alpha' || fmt === 'upper-alpha' || fmt === 'lower-roman' || fmt === 'upper-roman') {
+          this.orderedListFormat.set(fmt);
+        }
+        if (sep === '.' || sep === ')' || sep === '-') {
+          this.orderedListSeparator.set(sep);
+        }
+        if (Number.isFinite(start) && start >= 1) {
+          this.orderedListStart.set(Math.floor(start));
+        }
+      }
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      const width = menu === 'paste' ? 320 : menu === 'orderedList' ? 248 : 224;
+      const wantedHeight = menu === 'case' ? 150 : menu === 'paste' ? 190 : menu === 'orderedList' ? 250 : 240;
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      const below = window.innerHeight - rect.bottom - 12;
+      const top = below >= Math.min(wantedHeight, 190) ? rect.bottom + 4 : Math.max(8, rect.top - Math.min(wantedHeight, window.innerHeight - 24));
+      this.toolbarPopupPosition.set({ left, top, maxHeight: Math.min(wantedHeight, window.innerHeight - top - 12) });
+      if (menu === 'text') this.textColorMenuOpen.set(true);
+      if (menu === 'highlight') this.highlightColorMenuOpen.set(true);
+      if (menu === 'case') this.caseMenuOpen.set(true);
+      if (menu === 'paste') this.pasteMenuOpen.set(true);
+      if (menu === 'orderedList') this.orderedListMenuOpen.set(true);
+    }
+  }
+
+  protected toggleOrderedListWithOptions(): void {
+    this.orderedListMenuOpen.set(false);
+    if (!this.editor) return;
+    if (this.editor.isActive('orderedList')) {
+      this.editor.chain().focus().toggleOrderedList().run();
+      return;
+    }
+    this.editor
+      .chain()
+      .focus()
+      .toggleOrderedList()
+      .updateAttributes('orderedList', {
+        listStyleType: this.orderedListFormat(),
+        separator: this.orderedListSeparator(),
+        start: this.orderedListStart(),
+      })
+      .run();
+  }
+
+  protected applyOrderedListOptions(patch: {
+    listStyleType?: 'decimal' | 'lower-alpha' | 'upper-alpha' | 'lower-roman' | 'upper-roman';
+    separator?: '.' | ')' | '-';
+    start?: number;
+  }): void {
+    if (patch.listStyleType) this.orderedListFormat.set(patch.listStyleType);
+    if (patch.separator) this.orderedListSeparator.set(patch.separator);
+    if (patch.start !== undefined) {
+      this.orderedListStart.set(Math.max(1, Math.floor(patch.start) || 1));
+    }
+    if (!this.editor) return;
+    const attrs = {
+      listStyleType: this.orderedListFormat(),
+      separator: this.orderedListSeparator(),
+      start: this.orderedListStart(),
+    };
+    if (this.editor.isActive('orderedList')) {
+      this.editor.chain().focus().updateAttributes('orderedList', attrs).run();
+    } else {
+      this.editor.chain().focus().toggleOrderedList().updateAttributes('orderedList', attrs).run();
+    }
   }
 
   protected openPageSettingsModal(tab: 'layout' | 'margins' | 'paragraphs' | 'headers' | 'templates' | 'opening' = 'layout'): void {
@@ -3614,6 +4772,210 @@ export class ManuscriptsPageComponent {
     this.editor.chain().focus().updateAttributes('paragraph', { spaceAfterPt, spaceAfterRem: null }).run();
   }
 
+  private saveLastParagraphCursor(editor: Editor): void {
+    const workId = this.workId();
+    const sectionId = this.selectedChapter()?.id;
+    if (!workId || !sectionId || typeof localStorage === 'undefined') return;
+    const parent = editor.state.selection.$from.parent;
+    const text = parent?.isTextblock ? parent.textContent.replace(/\s+/g, ' ').trim().slice(0, 180) : '';
+    if (!text) return;
+    try {
+      localStorage.setItem(`bear-lore.lastParagraph.${workId}`, JSON.stringify({ sectionId, text }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  protected toggleFormatPainter(): void {
+    if (this.formatPainterArmed()) {
+      this.formatPainterArmed.set(false);
+      return;
+    }
+    if (this.captureFormatPainter()) this.formatPainterArmed.set(true);
+  }
+
+  private captureFormatPainter(): boolean {
+    if (!this.editor) return false;
+    const { state } = this.editor;
+    const selection = state.selection;
+    const probePos = selection.empty ? selection.from : Math.min(selection.from + 1, selection.to);
+    const resolvedMarks = state.doc.resolve(probePos).marks();
+    const sourceMarks = state.storedMarks || (resolvedMarks.length ? resolvedMarks : selection.$from.marks());
+    const formatMarkNames = new Set(['bold', 'italic', 'underline', 'inlineTextStyle', 'textHighlight']);
+    const paragraphKeys = ['indent', 'literaryStyle', 'fontFamily', 'fontSizePt', 'textColor', 'customStyleId', 'lineHeight', 'spaceAfterPt', 'spaceAfterRem', 'textAlign'];
+    this.formatPainterSnapshot = {
+      marks: sourceMarks.filter((mark) => formatMarkNames.has(mark.type.name)).map((mark) => ({ name: mark.type.name, attrs: { ...mark.attrs } })),
+      paragraphAttributes: Object.fromEntries(paragraphKeys.filter((key) => key in selection.$from.parent.attrs).map((key) => [key, selection.$from.parent.attrs[key]])),
+    };
+    return true;
+  }
+
+  protected copyFormattingShortcut(): void {
+    this.captureFormatPainter();
+  }
+
+  protected pasteFormattingShortcut(): void {
+    if (!this.formatPainterSnapshot) return;
+    this.applyFormatPainterToSelection(true);
+  }
+
+  private applyFormatPainterToSelection(allowWordFallback = false): boolean {
+    const editor = this.editor;
+    const snapshot = this.formatPainterSnapshot;
+    if (!editor || !snapshot) return false;
+
+    const { state, view } = editor;
+    let { from, to } = state.selection;
+    if (state.selection.empty) {
+      if (!allowWordFallback) return false;
+      const $from = state.selection.$from;
+      const parentStart = $from.start();
+      const parentText = $from.parent.textContent;
+      const offset = $from.parentOffset;
+      const wordChar = /[\p{L}\p{N}_'-]/u;
+      let start = offset;
+      let end = offset;
+      while (start > 0 && wordChar.test(parentText[start - 1])) start--;
+      while (end < parentText.length && wordChar.test(parentText[end])) end++;
+      from = parentStart + start;
+      to = parentStart + end;
+    }
+
+    const formatMarkNames = ['bold', 'italic', 'underline', 'inlineTextStyle', 'textHighlight'];
+    const transaction = state.tr;
+    if (to > from) {
+      for (const name of formatMarkNames) {
+        const markType = state.schema.marks[name];
+        if (markType) transaction.removeMark(from, to, markType);
+      }
+      for (const mark of snapshot.marks) {
+        const markType = state.schema.marks[mark.name];
+        if (markType) transaction.addMark(from, to, markType.create(mark.attrs));
+      }
+    }
+    if (Object.keys(snapshot.paragraphAttributes).length) {
+      transaction.doc.nodesBetween(from, Math.max(from, to), (node, pos) => {
+        if (node.isTextblock) transaction.setNodeMarkup(pos, undefined, { ...node.attrs, ...snapshot.paragraphAttributes });
+      });
+    }
+    view.dispatch(transaction.scrollIntoView());
+    this.formatPainterArmed.set(false);
+    return true;
+  }
+
+  protected async copySelection(): Promise<void> {
+    const editor = this.editor;
+    if (!editor || editor.state.selection.empty) return;
+    try {
+      await navigator.clipboard.writeText(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n'));
+    } catch {
+      this.recoveredDraftNotice.set('Não foi possível acessar a área de transferência. Use Ctrl+C para copiar.');
+    }
+  }
+
+  protected async cutSelection(): Promise<void> {
+    const editor = this.editor;
+    if (!editor || editor.state.selection.empty) return;
+    try {
+      await navigator.clipboard.writeText(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n'));
+      editor.chain().focus().deleteSelection().run();
+    } catch {
+      this.recoveredDraftNotice.set('Não foi possível recortar. Use Ctrl+X para recortar a seleção.');
+    }
+  }
+
+  protected setHighlightColor(color: string): void {
+    if (!/^#[\da-f]{6}$/i.test(color)) return;
+    this.highlightColor.set(color);
+  }
+
+  protected isHighlightActive(): boolean {
+    return this.editor?.isActive('textHighlight') ?? false;
+  }
+
+  protected applyHighlightToSelection(): boolean {
+    if (!this.editor) return false;
+    this.editor.chain().focus().setMark('textHighlight', { color: this.highlightColor() }).run();
+    return true;
+  }
+
+  protected applyCurrentTextColor(): void {
+    this.textColorMenuOpen.set(false);
+    this.applyInlineTextColor(this.activeInlineColor());
+  }
+
+  private isSelectionFullyHighlighted(): boolean {
+    const editor = this.editor;
+    if (!editor) return false;
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return editor.isActive('textHighlight');
+    const markType = editor.state.schema.marks['textHighlight'];
+    if (!markType) return false;
+    let hasText = false;
+    let allHighlighted = true;
+    editor.state.doc.nodesBetween(from, to, (node) => {
+      if (!allHighlighted) return false;
+      if (node.isText) {
+        hasText = true;
+        if (!markType.isInSet(node.marks)) {
+          allHighlighted = false;
+          return false;
+        }
+      }
+      return true;
+    });
+    return hasText && allHighlighted;
+  }
+
+  protected applyCurrentHighlight(): void {
+    this.highlightColorMenuOpen.set(false);
+    if (!this.editor) return;
+    if (this.isSelectionFullyHighlighted()) {
+      this.editor.chain().focus().unsetMark('textHighlight').run();
+      return;
+    }
+    this.applyHighlightToSelection();
+  }
+
+  protected applyTextCase(value: string): void {
+    if (value === 'uppercase' || value === 'lowercase' || value === 'title') this.transformSelectedText(value);
+  }
+
+  protected changeTextCaseWithShortcut(): void {
+    this.caseMenuOpen.set(false);
+    const editor = this.editor;
+    if (!editor || editor.state.selection.empty) return;
+    const { from, to } = editor.state.selection;
+    const selected = editor.state.doc.textBetween(from, to, ' ');
+    const mode: TextCase = selected === selected.toLocaleUpperCase('pt-BR') ? 'lowercase' : 'uppercase';
+    this.transformSelectedText(mode);
+  }
+
+  private transformSelectedText(mode: TextCase): void {
+    if (!this.editor || this.editor.state.selection.empty) return;
+    this.editor.chain().focus().command(({ state, tr }) => {
+      const { from, to } = state.selection;
+      const replacements: Array<{ from: number; to: number; text: string; marks: any }> = [];
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isText || !node.text) return;
+        const start = Math.max(from, pos);
+        const end = Math.min(to, pos + node.nodeSize);
+        const selectedText = node.text.slice(start - pos, end - pos);
+        if (!selectedText) return;
+        let text = selectedText;
+        if (mode === 'uppercase') text = selectedText.toLocaleUpperCase('pt-BR');
+        else if (mode === 'lowercase') text = selectedText.toLocaleLowerCase('pt-BR');
+        else text = selectedText.toLocaleLowerCase('pt-BR').replace(/(^|[\s\-–—])([\p{L}\p{N}])/gu, (_match, prefix, letter) => prefix + letter.toLocaleUpperCase('pt-BR'));
+        replacements.push({ from: start, to: end, text, marks: node.marks });
+      });
+      if (!replacements.length) return false;
+      for (const replacement of replacements.reverse()) {
+        tr.replaceWith(replacement.from, replacement.to, state.schema.text(replacement.text, replacement.marks));
+      }
+      return true;
+    }).run();
+  }
+
   protected toggleFormattingMarks(): void {
     this.showFormattingMarks.update((v) => !v);
   }
@@ -3626,19 +4988,58 @@ export class ManuscriptsPageComponent {
     if (!this.editor) return;
     try {
       const text = await navigator.clipboard.readText();
-      if (!text) return;
-      const normalized = text.replace(/\r\n/g, '\n');
-      const lines = normalized.split('\n');
-      if (lines.length === 1) {
-        this.editor.chain().focus().insertContent({ type: 'text', text: lines[0] }).run();
-      } else {
-        const nodes = lines.map((line) =>
-          line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' }
-        );
-        this.editor.chain().focus().insertContent(nodes).run();
-      }
+      this.insertClipboardPlainText(text);
     } catch {
       this.recoveredDraftNotice.set('Permita o acesso à área de transferência ou use Ctrl+Shift+V para colar sem formatação.');
+    }
+  }
+
+  protected async pasteFromClipboard(mode: 'source' | 'merge'): Promise<void> {
+    this.closeToolbarMenus();
+    if (!this.editor) return;
+    try {
+      const items = await navigator.clipboard.read();
+      const htmlItem = items.find((item) => item.types.includes('text/html'));
+      if (htmlItem) {
+        const rawHtml = await (await htmlItem.getType('text/html')).text();
+        const parsed = new DOMParser().parseFromString(rawHtml, 'text/html');
+        parsed.querySelectorAll('script,style,iframe,object,embed,svg,link,meta').forEach((node) => node.remove());
+        parsed.body.querySelectorAll('*').forEach((element) => {
+          for (const attribute of Array.from(element.attributes)) {
+            if (/^on/i.test(attribute.name) || (mode === 'merge' && /^(style|class|id|data-.+|face|size|color|bgcolor|align)$/i.test(attribute.name))) {
+              element.removeAttribute(attribute.name);
+            }
+          }
+        });
+        const safeHtml = parsed.body.innerHTML;
+        if (safeHtml) {
+          this.editor.chain().focus().insertContent(safeHtml).run();
+          return;
+        }
+      }
+
+      const textItem = items.find((item) => item.types.includes('text/plain'));
+      if (textItem) {
+        this.insertClipboardPlainText(await (await textItem.getType('text/plain')).text());
+        return;
+      }
+      await this.pastePlainText();
+    } catch {
+      await this.pastePlainText();
+    }
+  }
+
+  private insertClipboardPlainText(text: string): void {
+    if (!this.editor || !text) return;
+    const normalized = text.replace(/\r\n/g, '\n');
+    const lines = normalized.split('\n');
+    if (lines.length === 1) {
+      this.editor.chain().focus().insertContent({ type: 'text', text: lines[0] }).run();
+    } else {
+      const nodes = lines.map((line) =>
+        line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' }
+      );
+      this.editor.chain().focus().insertContent(nodes).run();
     }
   }
 
@@ -3893,16 +5294,16 @@ export class ManuscriptsPageComponent {
   }
 
   protected confirmExport(): void {
-    this.downloadExport(this.exportFormatDraft(), this.resolveExportSectionIds());
+    this.downloadExport(this.exportFormatDraft(), this.resolveExportSectionIds(), this.exportScopeMode());
   }
 
-  protected downloadExport(format: 'docx' | 'pdf' | 'epub' | 'markdown', sectionIds?: string[]): void {
+  protected downloadExport(format: 'docx' | 'pdf' | 'epub' | 'markdown', sectionIds?: string[], exportScope?: string): void {
     const msId = this.manuscriptId();
     if (!msId || this.exporting()) return;
     this.exporting.set(true);
     this.state.getTechnicalSession().subscribe({
       next: (session) => {
-        this.layoutService.exportManuscript(format, msId, session.csrfToken, sectionIds).subscribe({
+        this.layoutService.exportManuscript(format, msId, session.csrfToken, sectionIds, exportScope).subscribe({
           next: (res) => {
             this.exporting.set(false);
             this.exportModalOpen.set(false);
@@ -4543,6 +5944,16 @@ export class ManuscriptsPageComponent {
 
   protected onEditorInput(text: string): void {
     this.reviewDocSeq++;
+    this.styleReport.set(null);
+    this.styleReviewModel.set('');
+    this.stylePatterns.set([]);
+    this.chapterMatches.update((matches) => matches.filter((match) => !match.ruleId.startsWith('AI_STYLE:')));
+    this.fullReviewJob.update((job) => job ? {
+      ...job,
+      results: job.results.map((entry) => entry.chapterId === this.selectedChapter()?.id
+        ? { ...entry, matches: entry.matches.filter((match) => !match.ruleId.startsWith('AI_STYLE:')) }
+        : entry),
+    } : null);
     this.updateCounts(text);
     if (this.reviewPrefs().autoReview) {
       this.scheduleAutoReview();
@@ -4552,12 +5963,19 @@ export class ManuscriptsPageComponent {
     if (subject && chapterId) {
       void saveLocalDraft(subject, chapterId, text);
     }
-    if (this.autosaveTimer) {
-      clearTimeout(this.autosaveTimer);
-    }
     if (!chapterId) return;
-    this.saveStatus.set('Salvando...');
-    this.autosaveTimer = setTimeout(() => this.flushAutosave(chapterId, text), 350);
+    this.saveStatus.set('Rascunho');
+    if (this.autosaveEnabled()) this.scheduleChapterAutosave(chapterId, text);
+  }
+
+  private scheduleChapterAutosave(chapterId: string, text: string): void {
+    if (this.autosaveTimer) clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = setTimeout(() => {
+      this.autosaveTimer = null;
+      if (this.selectedChapter()?.id !== chapterId) return;
+      this.saveStatus.set('Salvando...');
+      this.flushAutosave(chapterId, text);
+    }, 350);
   }
 
   private flushAutosave(chapterId: string, text: string): void {
@@ -4571,7 +5989,7 @@ export class ManuscriptsPageComponent {
         this.state.userSubject.set(session.subject || '');
         const onSaved = (res: { version: number }) => {
           this.editorVersion.set(res.version);
-          this.saveStatus.set('Salvo');
+          this.saveStatus.set('Pronto');
           this.recoveredDraftNotice.set('');
           if (session.subject) {
             void clearLocalDraft(session.subject, chapterId);
@@ -4629,6 +6047,797 @@ export class ManuscriptsPageComponent {
     });
   }
 
+  protected loadChapterContextualization(sectionId: string): void {
+    const workId = this.activeWork()?.id;
+    if (!workId) {
+      this.chapterContext.set(null);
+      return;
+    }
+    this.contextualizeError.set('');
+    this.http.get<{
+      status: 'NOT_CONTEXTUALIZED' | 'READY' | 'STALE';
+      summary?: string;
+      chunkCount?: number;
+      chunkTypes?: Record<string, number>;
+      entityCount?: number;
+      eventCount?: number;
+      relationCount?: number;
+      entities?: Array<{ entityId?: string; name: string; kind: string; mentions: number; aliases?: string[] }>;
+      events?: Array<{ action: string; summary: string; participants: string[]; participantEntityIds?: string[]; certainty: string }>;
+      relations?: Array<{ source: string; target: string; kind: string; evidence: string }>;
+    }>(`/api/works/${workId}/sections/${sectionId}/contextualization`).subscribe({
+      next: (res) => {
+        if (this.selectedChapter()?.id !== sectionId) return;
+        this.chapterContext.set({
+          status: res.status ?? 'NOT_CONTEXTUALIZED',
+          summary: res.summary ?? '',
+          chunkCount: res.chunkCount ?? 0,
+          chunkTypes: res.chunkTypes ?? {},
+          entityCount: res.entityCount ?? 0,
+          eventCount: res.eventCount ?? 0,
+          relationCount: res.relationCount ?? 0,
+          entities: Array.isArray(res.entities) ? res.entities : [],
+          events: Array.isArray(res.events) ? res.events : [],
+          relations: Array.isArray(res.relations) ? res.relations : [],
+        });
+      },
+      error: () => {
+        if (this.selectedChapter()?.id !== sectionId) return;
+        this.chapterContext.set(null);
+      },
+    });
+  }
+
+  private async runContextualizeJob(workId: string, sectionId: string, force: boolean): Promise<{
+    totalChapters: number;
+    updatedChapters: number;
+    skippedChapters: number;
+    status: string;
+  }> {
+    const session = await new Promise<{ csrfToken: string }>((resolve, reject) => {
+      this.state.getTechnicalSession().subscribe({ next: resolve, error: reject });
+    });
+    const headers = { 'X-CSRF-Token': session.csrfToken };
+    const created = await new Promise<{
+      id: string;
+      status: string;
+      totalChapters: number;
+    }>((resolve, reject) => {
+      this.http.post<{ id: string; status: string; totalChapters: number }>(
+        `/api/works/${workId}/contextualize-jobs`,
+        { sectionId, force },
+        { headers },
+      ).subscribe({ next: resolve, error: reject });
+    });
+
+    this.contextualizationJobId.set(created.id);
+    this.contextualizeCancelRequested.set(false);
+    this.contextualizeCanceling.set(false);
+
+    const total = Math.max(1, created.totalChapters || 1);
+    this.contextualizeProgress.set({ current: 0, total, label: 'Preparando contextualização...', percent: 0 });
+
+    let lastProcessed = -1;
+    while (true) {
+      await new Promise((r) => setTimeout(r, 700));
+      const job = await new Promise<{
+        status: string;
+        totalChapters: number;
+        processedChapters: number;
+        updatedChapters: number;
+        skippedChapters: number;
+        currentChapterTitle: string;
+        errorMessage: string;
+      }>((resolve, reject) => {
+        this.http.get<{
+          status: string;
+          totalChapters: number;
+          processedChapters: number;
+          updatedChapters: number;
+          skippedChapters: number;
+          currentChapterTitle: string;
+          errorMessage: string;
+        }>(`/api/works/${workId}/contextualize-jobs/${created.id}`).subscribe({ next: resolve, error: reject });
+      });
+
+      const jobTotal = Math.max(1, job.totalChapters || total);
+      const pct = Math.min(100, Math.max(0, Math.round((job.processedChapters / jobTotal) * 100)));
+      const label = job.currentChapterTitle
+        ? force ? 'Reprocessando capítulo...' : 'Atualizando capítulo...'
+        : job.status === 'QUEUED'
+          ? force ? 'Preparando reprocessamento...' : 'Preparando atualização...'
+          : force ? 'Reprocessando conteúdo...' : 'Atualizando conteúdo...';
+      this.contextualizeProgress.set({ current: job.processedChapters, total: jobTotal, label, percent: pct });
+
+      if (job.processedChapters !== lastProcessed) {
+        lastProcessed = job.processedChapters;
+        const cur = this.selectedChapter();
+        if (cur && (!sectionId || sectionId === cur.id)) this.loadChapterContextualization(cur.id);
+      }
+
+      if (job.status === 'COMPLETED') {
+        this.contextualizationJobId.set(null);
+        const cur = this.selectedChapter();
+        if (cur) this.loadChapterContextualization(cur.id);
+        this.loadWorkContent(true);
+        return job;
+      }
+      if (job.status === 'CANCELLED') {
+        this.contextualizationJobId.set(null);
+        throw new Error(job.errorMessage || 'O carregamento foi interrompido.');
+      }
+      if (job.status === 'FAILED') {
+        this.contextualizationJobId.set(null);
+        throw new Error(job.errorMessage || 'Não foi possível concluir o carregamento.');
+      }
+    }
+  }
+
+  protected async cancelContextualization(): Promise<void> {
+    const workId = this.activeWork()?.id;
+    const jobId = this.contextualizationJobId();
+    if (!workId || !jobId || this.contextualizeCanceling()) return;
+    this.contextualizeCanceling.set(true);
+    this.contextualizeCancelRequested.set(true);
+    this.contextualizeError.set('');
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      await firstValueFrom(this.http.post(
+        `/api/works/${workId}/contextualize-jobs/${jobId}/cancel`,
+        {},
+        { headers: { 'X-CSRF-Token': session.csrfToken } },
+      ));
+      this.contextualizeAllMessage.set('Interrompendo o carregamento...');
+    } catch {
+      this.contextualizeCancelRequested.set(false);
+      this.contextualizeError.set('Não foi possível interromper o carregamento. Tente novamente.');
+    } finally {
+      this.contextualizeCanceling.set(false);
+    }
+  }
+
+  protected eventTypeLabel(eventType?: string): string {
+    const map: Record<string, string> = {
+      DEATH: 'Morte',
+      THEFT: 'Roubo',
+      BATTLE: 'Confronto',
+      DISCOVERY: 'Descoberta',
+      DESTRUCTION: 'Destruição',
+      DISAPPEARANCE: 'Desaparecimento',
+      APPEARANCE: 'Aparição',
+      TRAVEL: 'Deslocamento',
+      BIRTH: 'Nascimento',
+      CREATION: 'Criação',
+      TRANSFORMATION: 'Transformação',
+      CUSTOM: 'Acontecimento',
+    };
+    return map[(eventType || '').toUpperCase()] ?? 'Acontecimento';
+  }
+
+  protected certaintyLabel(certainty?: string): string {
+    const c = (certainty || '').toUpperCase();
+    if (c === 'POSSIBLE') return 'Possível';
+    if (c === 'SUSPECTED') return 'Suspeito';
+    return 'Confirmado';
+  }
+
+  protected entitiesByKind(kind: 'PERSONAGEM' | 'LUGAR' | 'OBJETO' | 'ORGANIZACAO') {
+    const list = this.chapterContext()?.entities ?? [];
+    return list.filter((e) => (e.kind || 'PERSONAGEM').toUpperCase() === kind);
+  }
+
+  protected contentEntitiesByKind(kind: string) {
+    return (this.workContent()?.entities ?? []).filter((entity) => entity.kind === kind);
+  }
+
+  protected entitiesForReference(type: AuthorReferenceType) {
+    const kindByType: Record<AuthorReferenceType, string> = {
+      CHARACTER: 'PERSONAGEM', REAL_PERSON: 'PESSOA_REAL', PLACE: 'LUGAR', OBJECT: 'OBJETO',
+      ORGANIZATION: 'ORGANIZACAO', EVENT: 'EVENTO', OTHER: 'OUTRO',
+    };
+    const expectedKind = kindByType[type];
+    return (this.workContent()?.entities ?? []).filter((entity) => entity.kind === expectedKind);
+  }
+
+  protected setAuthorContentType(type: AuthorReferenceType): void {
+    this.authorContentType.set(type);
+    const linkedEntityId = this.authorContentLinkedEntityId();
+    if (linkedEntityId && !this.entitiesForReference(type).some((entity) => entity.id === linkedEntityId)) {
+      this.authorContentLinkedEntityId.set('');
+    }
+  }
+
+  protected setReferenceLinkTarget(referenceId: string, entityId: string): void {
+    this.referenceLinkTargets.update((targets) => ({ ...targets, [referenceId]: entityId }));
+  }
+
+  protected linkedContentEntity(entityId: string) {
+    return (this.workContent()?.entities ?? []).find((entity) => entity.id === entityId);
+  }
+
+  protected chapterContentEntitiesByKind(kind: string) {
+    const sectionId = this.selectedChapter()?.id;
+    if (!sectionId) return [];
+    return (this.workContent()?.entities ?? [])
+      .filter((entity) => entity.kind === kind)
+      .map((entity) => ({ ...entity, appearances: entity.appearances.filter((appearance) => appearance.sectionId === sectionId) }))
+      .filter((entity) => entity.appearances.length > 0);
+  }
+
+  protected chapterContentEvents() {
+    const sectionId = this.selectedChapter()?.id;
+    return (this.workContent()?.events ?? []).filter((event) => event.sectionId === sectionId);
+  }
+
+  protected loadWorkContent(force = false): void {
+    const workId = this.activeWork()?.id;
+    if (!workId || this.workContentLoading()) return;
+    if (this.workContentWorkId && this.workContentWorkId !== workId) {
+      this.workContent.set(null);
+      this.workContentWorkId = '';
+    }
+    if (!force && this.workContentWorkId === workId && this.workContent()) return;
+    this.workContentLoading.set(true);
+    this.http.get<NonNullable<ReturnType<typeof this.workContent>>>(`/api/works/${workId}/contextualization/content`).subscribe({
+      next: (content) => {
+        this.workContent.set({ entities: content.entities ?? [], events: content.events ?? [], loadedChapterCount: content.loadedChapterCount ?? 0, staleChapterCount: content.staleChapterCount ?? 0 });
+        this.workContentWorkId = workId;
+        this.workContentLoading.set(false);
+      },
+      error: () => {
+        this.workContent.set(null);
+        this.workContentWorkId = '';
+        this.workContentLoading.set(false);
+      },
+    });
+  }
+
+  protected async openCharacterMerge(source: { entityId?: string; name: string }): Promise<void> {
+    const workId = this.activeWork()?.id;
+    if (!workId || !source.entityId) return;
+    this.mergeCharacterSource.set({ id: source.entityId, name: source.name });
+    this.mergeCharacterTargetId.set('');
+    this.mergeCharacterPreview.set(null);
+    this.mergeCharacterError.set('');
+    this.mergeCharacterSuccess.set('');
+    this.mergeCharacterBusy.set(true);
+    try {
+      const catalogResponse = await firstValueFrom(this.http.get<{ items: Array<{ id: string; slug: string; scopeType: string }> }>('/api/catalogs'));
+      const peopleCatalog = catalogResponse.items.find((item) => item.slug === 'personagens' && item.scopeType === 'WORKSPACE');
+      if (!peopleCatalog) throw new Error('Catálogo de personagens não encontrado.');
+      const entityResponse = await firstValueFrom(this.http.get<{ items: Array<{ id: string; name: string; scopeType: string; scopeId: string }> }>(`/api/entities?catalogId=${encodeURIComponent(peopleCatalog.id)}`));
+      const candidates = entityResponse.items.filter((entity) => entity.scopeType === 'WORK' && entity.scopeId === workId && entity.id !== source.entityId);
+      this.mergeCharacterCandidates.set(candidates.map(({ id, name }) => ({ id, name })));
+      if (!candidates.length) throw new Error('Não há outro personagem nesta obra para unificar.');
+    } catch (error) {
+      this.mergeCharacterError.set(error instanceof Error ? error.message : 'Não foi possível carregar os personagens.');
+      if (!this.mergeCharacterCandidates().length) this.mergeCharacterSource.set(null);
+    } finally {
+      this.mergeCharacterBusy.set(false);
+    }
+  }
+
+  protected async previewCharacterMerge(): Promise<void> {
+    const source = this.mergeCharacterSource();
+    const targetEntityId = this.mergeCharacterTargetId();
+    if (!source || !targetEntityId) return;
+    this.mergeCharacterBusy.set(true);
+    this.mergeCharacterError.set('');
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      this.mergeCharacterPreview.set(await firstValueFrom(this.http.post<{ aliasCount: number; mentionCount: number; chunkReferenceCount: number; eventParticipantCount: number; relationshipCount: number; conflicts: unknown[] }>('/api/entities/merge-preview', {
+        sourceEntityId: source.id,
+        targetEntityId,
+      }, { headers: { 'X-CSRF-Token': session.csrfToken } })));
+    } catch {
+      this.mergeCharacterError.set('Não foi possível simular a unificação. Atualize a lista e tente novamente.');
+      this.mergeCharacterPreview.set(null);
+    } finally {
+      this.mergeCharacterBusy.set(false);
+    }
+  }
+
+  protected async confirmCharacterMerge(): Promise<void> {
+    const source = this.mergeCharacterSource();
+    const targetEntityId = this.mergeCharacterTargetId();
+    if (!source || !targetEntityId || !this.mergeCharacterPreview()) return;
+    this.mergeCharacterBusy.set(true);
+    this.mergeCharacterError.set('');
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      const result = await firstValueFrom(this.http.post<{ id: string }>('/api/entities/merge', { sourceEntityId: source.id, targetEntityId }, {
+        headers: { 'X-CSRF-Token': session.csrfToken },
+      }));
+      this.mergeCharacterSource.set(null);
+      this.mergeCharacterPreview.set(null);
+      this.mergeCharacterMergeId.set(result.id);
+      this.mergeCharacterSuccess.set('Unificação concluída. As referências foram preservadas.');
+      const sectionId = this.selectedChapter()?.id;
+      if (sectionId) this.loadChapterContextualization(sectionId);
+      this.loadWorkContent(true);
+    } catch {
+      this.mergeCharacterError.set('A unificação não foi concluída. Revise o estado atual das entidades.');
+    } finally {
+      this.mergeCharacterBusy.set(false);
+    }
+  }
+
+  protected async undoCharacterMerge(): Promise<void> {
+    const mergeId = this.mergeCharacterMergeId();
+    if (!mergeId) return;
+    this.mergeCharacterBusy.set(true);
+    this.mergeCharacterError.set('');
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      await firstValueFrom(this.http.post(`/api/entity-merges/${mergeId}/undo`, {}, {
+        headers: { 'X-CSRF-Token': session.csrfToken },
+      }));
+      this.mergeCharacterMergeId.set('');
+      this.mergeCharacterSuccess.set('Unificação desfeita. As identidades e referências foram restauradas.');
+      const sectionId = this.selectedChapter()?.id;
+      if (sectionId) this.loadChapterContextualization(sectionId);
+      this.loadWorkContent(true);
+    } catch {
+      this.mergeCharacterError.set('Não foi possível desfazer a unificação. Atualize o contexto e tente novamente.');
+    } finally {
+      this.mergeCharacterBusy.set(false);
+    }
+  }
+
+  protected async contextualizeAllChapters(force = false): Promise<void> {
+    const workId = this.activeWork()?.id;
+    if (!workId || this.contextualizingAll()) return;
+    this.contextualizingAll.set(true);
+    this.contextualizeError.set('');
+    this.contextualizeAllMessage.set('');
+    try {
+      const res = await this.runContextualizeJob(workId, '', force);
+      this.contextualizeAllMessage.set(
+        `${force ? 'Reprocessamento concluído' : 'Atualização concluída'}: ${res.updatedChapters} capítulo(s) processado(s), ${res.skippedChapters} sem mudanças (de ${res.totalChapters}).`,
+      );
+    } catch (err: any) {
+      if (this.contextualizeCancelRequested()) {
+        this.contextualizeAllMessage.set('Carregamento interrompido.');
+        this.contextualizeError.set('');
+      } else {
+        const msg = err?.error?.detail || err?.error?.title || err?.message || 'Não foi possível carregar o conteúdo.';
+        this.contextualizeError.set(msg);
+      }
+    } finally {
+      this.contextualizingAll.set(false);
+      this.contextualizationJobId.set(null);
+      this.contextualizeCancelRequested.set(false);
+      this.contextualizeCanceling.set(false);
+      this.contextualizeProgress.set(null);
+    }
+  }
+
+  protected askSuggestion(prompt: string): void {
+    this.chatDraft.set(prompt);
+    void this.sendManuscriptChat();
+  }
+
+  protected formatChatMarkdown(markdown: string): string {
+    const escapeHtml = (value: string) =>
+      value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+    const inline = (value: string): string => {
+      const tokens: string[] = [];
+      const stash = (html: string) => {
+        const token = `\uE000${tokens.length}\uE001`;
+        tokens.push(html);
+        return token;
+      };
+      let text = value.replace(/`([^`]+)`/g, (_match, code: string) => stash(`<code>${escapeHtml(code)}</code>`));
+      text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_match, label: string, href: string) => {
+        try {
+          const url = new URL(href);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return escapeHtml(label);
+          return stash(`<a href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`);
+        } catch {
+          return escapeHtml(label);
+        }
+      });
+      text = escapeHtml(text)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__(.+?)__/g, '<strong>$1</strong>')
+        .replace(/~~(.+?)~~/g, '<del>$1</del>')
+        .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,!?:;])/g, '$1<em>$2</em>')
+        .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,!?:;])/g, '$1<em>$2</em>');
+      return text.replace(/\uE000(\d+)\uE001/g, (_match, index: string) => tokens[Number(index)] ?? '');
+    };
+
+    const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const output: string[] = [];
+    let paragraph: string[] = [];
+    let listType: 'ul' | 'ol' | null = null;
+    const flushParagraph = () => {
+      if (paragraph.length) output.push(`<p>${paragraph.map(inline).join('<br>')}</p>`);
+      paragraph = [];
+    };
+    const closeList = () => {
+      if (listType) output.push(`</${listType}>`);
+      listType = null;
+    };
+    const tableCells = (line: string): string[] => {
+      const source = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+      const cells: string[] = [];
+      let cell = '';
+      let escaped = false;
+      for (const char of source) {
+        if (char === '|' && !escaped) { cells.push(cell.trim().replace(/\\\|/g, '|')); cell = ''; }
+        else { cell += char; escaped = char === '\\' && !escaped; if (char !== '\\') escaped = false; }
+      }
+      cells.push(cell.trim().replace(/\\\|/g, '|'));
+      return cells;
+    };
+
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        flushParagraph();
+        closeList();
+        continue;
+      }
+      if (index + 1 < lines.length && trimmed.includes('|')) {
+        const headers = tableCells(trimmed);
+        const separators = tableCells(lines[index + 1]);
+        if (headers.length > 0 && separators.length === headers.length && separators.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+          flushParagraph();
+          closeList();
+          const aligns = separators.map((cell) => cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : 'left');
+          output.push('<table><thead><tr>' + headers.map((cell, cellIndex) => `<th style="text-align:${aligns[cellIndex]}">${inline(cell)}</th>`).join('') + '</tr></thead><tbody>');
+          index += 2;
+          while (index < lines.length && lines[index].trim().includes('|')) {
+            const cells = tableCells(lines[index]);
+            output.push('<tr>' + headers.map((_header, cellIndex) => `<td style="text-align:${aligns[cellIndex]}">${inline(cells[cellIndex] ?? '')}</td>`).join('') + '</tr>');
+            index++;
+          }
+          output.push('</tbody></table>');
+          index--;
+          continue;
+        }
+      }
+      if (trimmed.startsWith('```')) {
+        flushParagraph();
+        closeList();
+        const code: string[] = [];
+        index++;
+        while (index < lines.length && !lines[index].trim().startsWith('```')) code.push(lines[index++]);
+        output.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);
+        continue;
+      }
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        flushParagraph();
+        closeList();
+        output.push('<hr>');
+        continue;
+      }
+      const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
+      if (heading) {
+        flushParagraph();
+        closeList();
+        const level = heading[1].length;
+        output.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+        continue;
+      }
+      const quote = trimmed.match(/^>\s?(.*)$/);
+      if (quote) {
+        flushParagraph();
+        closeList();
+        output.push(`<blockquote>${inline(quote[1])}</blockquote>`);
+        continue;
+      }
+      const unordered = trimmed.match(/^[-*+]\s+(.+)$/);
+      const ordered = trimmed.match(/^\d+[.)]\s+(.+)$/);
+      const nextListType = unordered ? 'ul' : ordered ? 'ol' : null;
+      if (nextListType) {
+        flushParagraph();
+        if (listType !== nextListType) {
+          closeList();
+          output.push(`<${nextListType}>`);
+          listType = nextListType;
+        }
+        output.push(`<li>${inline((unordered ?? ordered)![1])}</li>`);
+        continue;
+      }
+      closeList();
+      paragraph.push(trimmed);
+    }
+    flushParagraph();
+    closeList();
+    return output.join('');
+  }
+
+  protected clearManuscriptChat(): void {
+    this.chatMessages.set([]);
+    this.chatError.set('');
+  }
+
+  protected onChatKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void this.sendManuscriptChat();
+    }
+  }
+
+  private scrollChatToMessage(index: number): void {
+    setTimeout(() => {
+      const thread = this.chatThread()?.nativeElement;
+      const message = thread?.querySelector<HTMLElement>(`[data-chat-message-index="${index}"]`);
+      if (!thread || !message) return;
+      const top = message.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop;
+      thread.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }, 0);
+  }
+
+  protected loadAuthorReferences(): void {
+    const workId = this.activeWork()?.id;
+    if (!workId) return;
+    const requestId = ++this.authorReferencesRequest;
+    this.authorReferencesLoading.set(true);
+    this.authorReferences.set([]);
+    this.http.get<{ items: AuthorReferenceItem[] }>(`/api/works/${workId}/author-references`).subscribe({
+      next: (res) => { if (requestId === this.authorReferencesRequest) { if (this.activeWork()?.id === workId) this.authorReferences.set(res.items ?? []); this.authorReferencesLoading.set(false); } },
+      error: () => { if (requestId === this.authorReferencesRequest) this.authorReferencesLoading.set(false); },
+    });
+  }
+
+  protected loadAuthorNotes(): void {
+    const workId = this.activeWork()?.id;
+    if (!workId) return;
+    const requestId = ++this.authorNotesRequest;
+    this.authorNotesLoading.set(true);
+    this.authorNotes.set([]);
+    this.http.get<{ items: AuthorChapterNote[] }>(`/api/works/${workId}/chapter-notes`).subscribe({
+      next: (res) => { if (requestId === this.authorNotesRequest) { if (this.activeWork()?.id === workId) this.authorNotes.set(res.items ?? []); this.authorNotesLoading.set(false); } },
+      error: () => { if (requestId === this.authorNotesRequest) this.authorNotesLoading.set(false); },
+    });
+  }
+
+  protected notesGroupedByChapter(): Array<{ sectionId: string; sectionTitle: string; items: AuthorChapterNote[] }> {
+    const groups = new Map<string, { sectionId: string; sectionTitle: string; items: AuthorChapterNote[] }>();
+    for (const note of this.authorNotes()) {
+      let group = groups.get(note.sectionId);
+      if (!group) { group = { sectionId: note.sectionId, sectionTitle: note.sectionTitle, items: [] }; groups.set(note.sectionId, group); }
+      group.items.push(note);
+    }
+    const outline = this.outline();
+    const order: string[] = [];
+    const addChapters = (sections: SectionNode[]) => {
+      for (const section of sections) {
+        if (section.sectionType === 'CHAPTER') order.push(section.id);
+        else if (section.children?.length) addChapters(section.children);
+      }
+    };
+    if (outline) { addChapters(outline.parts); addChapters(outline.chapters); }
+    const orderIndex = new Map(order.map((id, index) => [id, index]));
+    return [...groups.values()].sort((a, b) => (orderIndex.get(a.sectionId) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(b.sectionId) ?? Number.MAX_SAFE_INTEGER));
+  }
+
+  protected authorReferencesByType(type: string): AuthorReferenceItem[] {
+    return this.authorReferences().filter((item) => item.type === type);
+  }
+
+  protected referenceTypeLabel(type: AuthorReferenceType): string {
+    return ({ CHARACTER: 'Personagem', REAL_PERSON: 'Pessoa real', PLACE: 'Local', OBJECT: 'Objeto', ORGANIZATION: 'Organização', EVENT: 'Evento', OTHER: 'Referência' })[type] ?? 'Referência';
+  }
+
+  protected openAuthorContentModal(kind: 'reference' | 'note', existing?: AuthorReferenceItem | AuthorChapterNote): void {
+    if (kind === 'note' && !this.selectedChapter()) return;
+    this.authorContentModal.set(kind);
+    this.authorContentEditingId.set(existing?.id ?? null);
+    this.authorContentType.set(kind === 'reference' ? (existing as AuthorReferenceItem | undefined)?.type ?? 'CHARACTER' : 'OTHER');
+    this.authorContentLinkedEntityId.set(kind === 'reference' ? (existing as AuthorReferenceItem | undefined)?.linkedEntityId ?? '' : '');
+    this.authorContentTitle.set(existing?.title ?? '');
+    this.authorContentHTML.set(existing?.contentHtml ?? '');
+    this.authorContentError.set('');
+    setTimeout(() => this.authorContentEditor()?.nativeElement.focus(), 0);
+  }
+
+  protected closeAuthorContentModal(): void {
+    this.authorContentModal.set(null);
+    this.authorContentEditingId.set(null);
+    this.authorContentError.set('');
+  }
+
+  protected formatAuthorContent(command: string, value?: string): void {
+    this.authorContentEditor()?.nativeElement.focus();
+    document.execCommand('styleWithCSS', false, 'true');
+    document.execCommand(command, false, value);
+  }
+
+  protected applyAuthorFontSize(sizePt: string): void {
+    const size = Number(sizePt);
+    const commandSize = size <= 9 ? '1' : size <= 10 ? '2' : size <= 12 ? '3' : size <= 16 ? '4' : size <= 20 ? '5' : size <= 28 ? '6' : '7';
+    this.formatAuthorContent('fontSize', commandSize);
+  }
+
+  protected async saveAuthorContent(): Promise<void> {
+    const workId = this.activeWork()?.id;
+    const kind = this.authorContentModal();
+    const editor = this.authorContentEditor()?.nativeElement;
+    if (!workId || !kind || !editor) return;
+    const contentHtml = editor.innerHTML.trim();
+    const contentText = editor.innerText.trim();
+    if (!contentText) { this.authorContentError.set('Escreva o conteúdo antes de salvar.'); return; }
+    if (kind === 'note' && !this.authorContentEditingId() && !this.selectedChapter()) { this.authorContentError.set('Selecione um capítulo para associar a nota.'); return; }
+    this.authorContentSaving.set(true);
+    this.authorContentError.set('');
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      const headers = { 'X-CSRF-Token': session.csrfToken };
+      const payload = { type: this.authorContentType(), title: this.authorContentTitle().trim(), contentHtml, contentText };
+      const id = this.authorContentEditingId();
+      if (kind === 'reference') {
+        if (id) await firstValueFrom(this.http.patch(`/api/works/${workId}/author-references/${id}`, { ...payload, linkedEntityId: this.authorContentLinkedEntityId() }, { headers }));
+        else await firstValueFrom(this.http.post(`/api/works/${workId}/author-references`, payload, { headers }));
+        this.loadAuthorReferences();
+      } else if (id) {
+        await firstValueFrom(this.http.patch(`/api/works/${workId}/chapter-notes/${id}`, payload, { headers }));
+        this.loadAuthorNotes();
+      } else {
+        const sectionId = this.selectedChapter()!.id;
+        await firstValueFrom(this.http.post(`/api/works/${workId}/sections/${sectionId}/chapter-notes`, payload, { headers }));
+        this.loadAuthorNotes();
+      }
+      this.closeAuthorContentModal();
+    } catch (error: any) {
+      this.authorContentError.set(error?.error?.detail || 'Não foi possível salvar. Tente novamente.');
+    } finally {
+      this.authorContentSaving.set(false);
+    }
+  }
+
+  protected async deleteAuthorNote(note: AuthorChapterNote): Promise<void> {
+    const workId = this.activeWork()?.id;
+    if (!workId) return;
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      await firstValueFrom(this.http.delete(`/api/works/${workId}/chapter-notes/${note.id}`, { headers: { 'X-CSRF-Token': session.csrfToken } }));
+      this.loadAuthorNotes();
+    } catch { this.authorContentError.set('Não foi possível excluir a nota.'); }
+  }
+
+  protected async deleteAuthorReference(reference: AuthorReferenceItem): Promise<void> {
+    const workId = this.activeWork()?.id;
+    if (!workId) return;
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      await firstValueFrom(this.http.delete(`/api/works/${workId}/author-references/${reference.id}`, { headers: { 'X-CSRF-Token': session.csrfToken } }));
+      this.loadAuthorReferences();
+    } catch { this.authorContentError.set('Não foi possível excluir o conteúdo.'); }
+  }
+
+  protected async linkReferenceToContent(reference: AuthorReferenceItem, linkedEntityId: string): Promise<void> {
+    const workId = this.activeWork()?.id;
+    if (!workId || linkedEntityId === reference.linkedEntityId) return;
+    this.referenceLinkErrors.update((errors) => ({ ...errors, [reference.id]: '' }));
+    try {
+      const session = await firstValueFrom(this.state.getTechnicalSession());
+      await firstValueFrom(this.http.patch(`/api/works/${workId}/author-references/${reference.id}`, { type: reference.type, title: reference.title, contentHtml: reference.contentHtml, contentText: reference.contentText, linkedEntityId }, { headers: { 'X-CSRF-Token': session.csrfToken } }));
+      const linkedEntityName = this.workContent()?.entities.find((item) => item.id === linkedEntityId)?.name ?? '';
+      this.authorReferences.update((items) => items.map((item) => item.id === reference.id ? { ...item, linkedEntityId, linkedEntityName } : item));
+      this.referenceLinkTargets.update((targets) => ({ ...targets, [reference.id]: linkedEntityId }));
+      this.referenceLinkErrors.update((errors) => ({ ...errors, [reference.id]: '' }));
+    } catch (error) {
+      const body = error instanceof HttpErrorResponse ? error.error as { title?: string; detail?: string } : null;
+      const message = body?.detail || body?.title || 'Não foi possível salvar o vínculo. Tente selecionar novamente.';
+      this.referenceLinkErrors.update((errors) => ({ ...errors, [reference.id]: message }));
+    }
+  }
+
+  protected async sendManuscriptChat(): Promise<void> {
+    const workId = this.activeWork()?.id;
+    const question = this.chatDraft().trim();
+    if (!workId || !question || this.chatSending()) return;
+    const history = this.chatMessages().slice(-6).map((m) => ({ role: m.role, content: m.content }));
+    this.chatMessages.update((msgs) => [...msgs, { role: 'user', content: question }]);
+    const responseMessageIndex = this.chatMessages().length;
+    this.chatDraft.set('');
+    this.chatSending.set(true);
+    this.chatError.set('');
+    try {
+      const session = await new Promise<{ csrfToken: string }>((resolve, reject) => {
+        this.state.getTechnicalSession().subscribe({ next: resolve, error: reject });
+      });
+      const res = await new Promise<{
+        answer: string;
+        sources?: Array<{ sectionId: string; chapterTitle: string; chunkIndex: number; source: string; excerpt: string }>;
+      }>((resolve, reject) => {
+        this.http.post<{
+          answer: string;
+          sources?: Array<{ sectionId: string; chapterTitle: string; chunkIndex: number; source: string; excerpt: string }>;
+        }>(
+          `/api/works/${workId}/chat`,
+          { question, history },
+          { headers: { 'X-CSRF-Token': session.csrfToken } },
+        ).subscribe({ next: resolve, error: reject });
+      });
+      this.chatMessages.update((msgs) => [
+        ...msgs,
+        {
+          role: 'assistant',
+          content: res.answer,
+          sources: Array.isArray(res.sources) ? res.sources : [],
+        },
+      ]);
+      this.scrollChatToMessage(responseMessageIndex);
+    } catch (err: any) {
+      const msg = err?.error?.detail || err?.error?.title || 'Não foi possível responder à pergunta.';
+      this.chatError.set(msg);
+    } finally {
+      this.chatSending.set(false);
+    }
+  }
+
+  protected jumpToChatSource(sectionId: string, excerpt = '', sourceOffset?: number): void {
+    const data = this.outline();
+    if (!data) return;
+    const found = this.findChapterInOutline(data, sectionId);
+    if (found) {
+      this.pendingSourceExcerpt = excerpt.trim() ? { sectionId, text: excerpt.trim(), sourceOffset } : null;
+      if (this.selectedChapter()?.id === sectionId && this.editor) {
+        this.applyPendingSourceHighlight(sectionId);
+        return;
+      }
+      this.selectChapter(found.chapter, found.part);
+    }
+  }
+
+  private sourceHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private applyPendingSourceHighlight(sectionId: string): void {
+    const pending = this.pendingSourceExcerpt;
+    const editor = this.editor;
+    if (!pending || pending.sectionId !== sectionId || !editor) return;
+    this.pendingSourceExcerpt = null;
+    const needle = pending.text.replace(/^\s*…/, '').replace(/…\s*$/, '').replace(/\s+/g, ' ').trim();
+    const doc = editor.state.doc;
+    let flattened = '';
+    const positions: number[] = [];
+    let previousEnd = -1;
+    doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return;
+      if (previousEnd >= 0 && pos > previousEnd) {
+        flattened += ' ';
+        positions.push(-1);
+      }
+      for (let i = 0; i < node.text.length; i++) positions.push(pos + i);
+      flattened += node.text;
+      previousEnd = pos + node.nodeSize;
+    });
+    let start = typeof pending.sourceOffset === 'number' ? pending.sourceOffset : flattened.indexOf(needle);
+    let matched = needle;
+    if (start >= 0 && typeof pending.sourceOffset === 'number') {
+      const target = pending.text.slice(0, 90).trim();
+      const nearStart = Math.max(0, start - 4);
+      const nearEnd = Math.min(flattened.length, start + target.length + 4);
+      const local = flattened.slice(nearStart, nearEnd).indexOf(target);
+      if (local >= 0) start = nearStart + local;
+      matched = target;
+    } else if (start < 0 && needle.length > 180) {
+      matched = needle.slice(0, 180);
+      start = flattened.indexOf(matched);
+    }
+    if (start < 0) return;
+    let end = start + matched.length;
+    while (start < end && positions[start] < 0) start++;
+    while (end > start && positions[end - 1] < 0) end--;
+    const from = positions[start];
+    const to = positions[end - 1] + 1;
+    if (from < 1 || to <= from) return;
+    editor.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
+    const view = editor.view;
+    const decorations = DecorationSet.create(view.state.doc, [Decoration.inline(from, to, { class: 'context-source-highlight' })]);
+    view.dispatch(view.state.tr.setMeta(sourceHighlightPluginKey, decorations));
+    if (this.sourceHighlightTimer) clearTimeout(this.sourceHighlightTimer);
+    this.sourceHighlightTimer = setTimeout(() => {
+      if (this.editor) this.editor.view.dispatch(this.editor.state.tr.setMeta(sourceHighlightPluginKey, DecorationSet.empty));
+      this.sourceHighlightTimer = null;
+    }, 3500);
+  }
+
   private loadChapterNotes(chapterId: string): void {
     const subject = this.state.userSubject() || 'anon';
     this.chapterNotes.set(localStorage.getItem(`bear-lore.notes.${subject}.${chapterId}`) ?? '');
@@ -4653,6 +6862,21 @@ export class ManuscriptsPageComponent {
     this.saveStatus.set('Pronto');
     this.chapterMatches.set([]);
     this.fullReviewJob.set(null);
+    this.chapterContext.set(null);
+    this.contextualizingAll.set(false);
+    this.contextualizationJobId.set(null);
+    this.contextualizeCanceling.set(false);
+    this.contextualizeCancelRequested.set(false);
+    this.contextualizeError.set('');
+    this.chatMessages.set([]);
+    this.chatDraft.set('');
+    this.chatSending.set(false);
+    this.chatError.set('');
+    this.styleReport.set(null);
+    this.styleReviewModel.set('');
+    this.stylePatterns.set([]);
+    this.styleReviewError.set('');
+    this.styleReviewLoading.set(false);
     this.updateCounts('');
   }
 
@@ -4739,6 +6963,83 @@ export class ManuscriptsPageComponent {
     this.runChapterReview(true);
   }
 
+  protected setReviewFilter(filter: 'all' | ReviewCategory): void {
+    this.reviewFilter.set(filter);
+    this.applyReviewDecorations(this.visibleReviewMatches());
+  }
+
+  protected reviewCurrentChapterStyle(): void {
+    const workId = this.workId();
+    const chapterId = this.selectedChapter()?.id;
+    if (!this.editor || !workId || !chapterId || this.styleReviewLoading()) return;
+    let sourceText = '';
+    const sourceMap: number[] = [];
+    this.editor.state.doc.forEach((node, offset) => {
+      if (!node.isTextblock) return;
+      const block = this.buildBlockTextWithPosMap(node, offset);
+      if (block.text.trim()) {
+        if (sourceText.length > 0) {
+          sourceText += '\n\n';
+          sourceMap.push(offset, offset);
+        }
+        sourceText += block.text;
+        sourceMap.push(...block.map);
+      }
+    });
+    if (!sourceText.trim()) {
+      this.styleReviewError.set('Escreva algum conteúdo antes de pedir sugestões de estilo.');
+      return;
+    }
+    this.styleReviewError.set('');
+    this.styleReport.set(null);
+    this.styleReviewModel.set('');
+    this.stylePatterns.set([]);
+    this.styleReviewLoading.set(true);
+    this.contextPanelOpen.set(true);
+    this.contextTab.set('review');
+    this.setReviewFilter('style');
+    const seq = this.reviewDocSeq;
+    this.runChapterReview(false);
+    this.reviewService.checkStyle(workId, sourceText, this.reviewPrefs().language).subscribe({
+      next: (res) => {
+        this.styleReviewLoading.set(false);
+        if (seq !== this.reviewDocSeq || this.selectedChapter()?.id !== chapterId) return;
+        if (!res.available) {
+          this.styleReviewError.set('A revisão de estilo não está disponível. Confira o provedor de IA configurado para revisão.');
+          return;
+        }
+        this.styleReport.set(res.report);
+        this.styleReviewModel.set(res.model || '');
+        this.stylePatterns.set(res.patterns || []);
+        const mapped = res.matches.map((match) => {
+          const from = sourceMap[match.offset];
+          const toPosition = sourceMap[match.offset + match.length - 1];
+          return { ...match, from, to: toPosition === undefined ? undefined : toPosition + 1 };
+        }).filter((match) => match.from !== undefined && match.to !== undefined && match.to > match.from);
+        const current = this.chapterMatches().filter((match) => !match.ruleId.startsWith('AI_STYLE:'));
+        this.chapterMatches.set([...current, ...mapped]);
+        const job = this.fullReviewJob();
+        if (job) {
+          this.fullReviewJob.set({
+            ...job,
+            results: job.results.map((result) => result.chapterId === chapterId
+              ? { ...result, matches: [...result.matches.filter((match) => !match.ruleId.startsWith('AI_STYLE:')), ...mapped] }
+              : result),
+          });
+        }
+        this.applyReviewDecorations(this.visibleReviewMatches());
+      },
+      error: (error) => {
+        this.styleReviewLoading.set(false);
+        const status = Number(error?.status || 0);
+        const serverMessage = String(error?.error?.title || '').trim();
+        this.styleReviewError.set(serverMessage || (status === 503
+          ? 'A análise não conseguiu concluir. Verifique se Revisão assistida está habilitada em Configurações; se já estiver, tente novamente com um modelo mais rápido.'
+          : 'Não foi possível analisar o estilo deste capítulo. Tente novamente.'));
+      },
+    });
+  }
+
   private runChapterReview(openPanel: boolean): void {
     const workId = this.workId();
     const chapterId = this.selectedChapter()?.id;
@@ -4786,11 +7087,14 @@ export class ManuscriptsPageComponent {
             return { ...m, from, to };
           })
           .filter((m) => m.from !== undefined && m.to !== undefined && m.to! > m.from!);
-        this.chapterMatches.set(mapped);
+        const currentStyleMatches = this.chapterMatches().filter((match) => match.ruleId.startsWith('AI_STYLE:'));
+        this.chapterMatches.set([...mapped, ...currentStyleMatches]);
         const currentJob = this.fullReviewJob();
         if (!openPanel && currentJob && currentJob.results) {
           const updatedResults = currentJob.results.map((entry) =>
-            entry.chapterId === chapterId ? { ...entry, matches: mapped } : entry
+            entry.chapterId === chapterId
+              ? { ...entry, matches: [...mapped, ...entry.matches.filter((match) => match.ruleId.startsWith('AI_STYLE:'))] }
+              : entry
           );
           this.fullReviewJob.set({ ...currentJob, results: updatedResults });
         }
@@ -4996,5 +7300,10 @@ export class ManuscriptsPageComponent {
     if (cat === 'spell') return 'ORTOGRAFIA';
     if (cat === 'style') return 'ESTILO';
     return 'GRAMÁTICA';
+  }
+
+  protected styleReportInterventionPercent(report: StyleEditorialReport): string {
+    if (!report.paragraphsAnalyzed) return '0,0';
+    return ((report.paragraphsWithIntervention / report.paragraphsAnalyzed) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   }
 }

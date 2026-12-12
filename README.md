@@ -1,4 +1,27 @@
-# SaaS Bear Lore
+# Bear Lore Desktop
+
+> **Migração em andamento para aplicação 100% Desktop (Electron + Angular):** o projeto está migrando da arquitetura SaaS/Docker (`compose.yaml`) para uma aplicação desktop auto-contida em `desktop/`, sem versão Web, sem login e abrindo diretamente na home logada. Veja o plano completo em [implementacao-desktop-electron.md](implementacao-desktop-electron.md).
+
+## Arquitetura Desktop Alvo
+- **Orquestrador (`desktop/`):** Electron gerenciando os processos locais em `127.0.0.1` na faixa dedicada `54640–54649` (com fallback automático para porta dinâmica `127.0.0.1:0`):
+  - **PostgreSQL 16 + `pgvector`** portável e encapsulado (`54640`)
+  - **`core-api`** Go (`54641`, storage em disco local e migrations embarcadas)
+  - **`bff`** Go (`54642`, servindo o `frontend` Angular sem login/OIDC/Redis)
+  - **`ai-engine`** Python (`54643`, unificado sem Celery/Redis, com `litellm` embutido)
+  - **`ollama`** embutido com toggle de ativação/desativação pelo usuário (`54644`)
+
+## Comandos da Fase 1 (`desktop/`)
+```bash
+cd desktop
+npm install
+npm run sync:postgres
+npm run smoke:postgres
+npm start
+```
+
+---
+
+## Histórico — SaaS Bear Lore (em aposentadoria)
 
 ## Ordem de execução
 

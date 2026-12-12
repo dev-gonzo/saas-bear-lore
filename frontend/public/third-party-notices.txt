@@ -1,0 +1,12 @@
+Material Symbols Rounded
+Copyright 2024 Google LLC. Licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org/
+https://github.com/google/material-design-icons
+
+LanguageTool 6.6
+LanguageTool core and standalone server are distributed under the GNU Lesser General Public License (LGPL). See the included LanguageTool-6.6/COPYING.txt.
+Project and source: https://github.com/languagetool-org/languagetool
+
+Eclipse Temurin OpenJDK Runtime 17.0.20.1+1
+Licensed under GPLv2 with the Classpath Exception. Notices and license files are included with the bundled JRE.
+Project: https://adoptium.net/temurin/

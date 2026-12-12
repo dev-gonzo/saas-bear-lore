@@ -15,6 +15,12 @@ func registerReviewRoutes(mux *http.ServeMux, sessions *auth.Manager, core *clie
 		})
 	})
 
+	mux.HandleFunc("POST /api/works/{id}/review/style-check", func(w http.ResponseWriter, r *http.Request) {
+		handleManuscriptMutation(w, r, sessions, func(subject, workspaceID string, payload map[string]any) (json.RawMessage, int, error) {
+			return core.ProxyLongManuscriptJSON(r.Context(), http.MethodPost, "/internal/works/"+r.PathValue("id")+"/review/style-check", subject, workspaceID, payload, http.StatusOK)
+		})
+	})
+
 	mux.HandleFunc("GET /api/review/dictionaries/personal", func(w http.ResponseWriter, r *http.Request) {
 		session, _, err := sessions.Session(r)
 		if err != nil {

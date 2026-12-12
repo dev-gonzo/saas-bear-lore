@@ -411,20 +411,11 @@ func registerWorkImportWorkflowRoutes(mux *http.ServeMux, db *sql.DB, services *
 			}
 			chapterIDs = append(chapterIDs, chID)
 
-			scID := newUUID()
-			if _, err = tx.ExecContext(
-				r.Context(),
-				"INSERT INTO platform.manuscript_sections (id, manuscript_id, workspace_id, work_id, parent_id, section_type, title, position, content_json, plain_text, current_revision_number, word_count) VALUES ($1,$2,$3,$4,$5,'SCENE','Cena 1',0,$6::jsonb,$7,1,$8)",
-				scID, msID, workspaceID, workID, chID, string(contentJSON), plainText, wc,
-			); err != nil {
-				writeProblem(w, 500, problem{Title: "Scene creation failed", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
-				return
-			}
 			sum := sha256.Sum256([]byte(plainText))
 			if _, err = tx.ExecContext(
 				r.Context(),
 				"INSERT INTO platform.manuscript_revisions (id, workspace_id, manuscript_id, section_id, revision_number, content_json, plain_text, content_hash, word_count, created_by) VALUES ($1,$2,$3,$4,1,$5,$6,$7,$8,$9)",
-				newUUID(), workspaceID, msID, scID, string(contentJSON), plainText, hex.EncodeToString(sum[:]), wc, subject,
+				newUUID(), workspaceID, msID, chID, string(contentJSON), plainText, hex.EncodeToString(sum[:]), wc, subject,
 			); err != nil {
 				writeProblem(w, 500, problem{Title: "Revision creation failed", Status: 500, Code: "INTERNAL_ERROR", CorrelationID: correlationID(r)})
 				return

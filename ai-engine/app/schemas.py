@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,3 +46,48 @@ class ManuscriptReviewJobRequest(BaseModel):
     workspace_id: str = Field(min_length=1)
     subject: str = Field(min_length=1)
     language: str = Field(default="pt-BR", min_length=2, max_length=20)
+
+
+class StyleReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=60000)
+    language: str = Field(default="pt-BR", min_length=2, max_length=20)
+
+
+class ChapterContextualizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    section_id: str = Field(min_length=1)
+    chapter_title: str = Field(default="Capítulo", max_length=240)
+    work_title: str = Field(default="", max_length=240)
+    work_authors: list[str] = Field(default_factory=list)
+    text: str = Field(min_length=1, max_length=300000)
+
+
+class ContextualizeJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: str = Field(min_length=1)
+
+
+class ChatContextBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sectionId: str
+    chapterTitle: str = ""
+    chunkType: str = "PARAGRAPH"
+    chunkIndex: int = 0
+    content: str
+    source: str = "primary"
+    score: float = 1.0
+
+
+class ManuscriptChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[dict[str, str]] = Field(default_factory=list)
+    context_blocks: list[ChatContextBlock] = Field(default_factory=list)
+    work_metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class EmbeddingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    texts: list[str] = Field(min_length=1, max_length=64)
+    input_type: str = Field(default="document", pattern="^(document|query)$")

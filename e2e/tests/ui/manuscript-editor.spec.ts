@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { loginAccountA, registerSyntheticAccountB, uniqueSuffix } from '../../fixtures/auth';
+import { registerSyntheticAccountB, uniqueSuffix } from '../../fixtures/auth';
 
 test('Manuscritos: rota, listagem, criação com autores/gênero, árvore estrutural, salvamento, modo foco e isolamento IndexedDB', async ({ browser }) => {
+  test.setTimeout(600000);
   const ctxA = await browser.newContext();
   const pageA = await ctxA.newPage();
-  const accountA = await loginAccountA(pageA);
+  const accountA = await registerSyntheticAccountB(pageA);
   const suffix = uniqueSuffix();
 
   // Workspace limpo para validar listagem vazia
@@ -88,7 +89,22 @@ test('Manuscritos: rota, listagem, criação com autores/gênero, árvore estrut
   await expect(pageA.locator('.editor-status')).toContainText('16 × 23 cm');
 
   await expect(pageA.getByTestId('save-status')).toHaveText(/Salvo/, { timeout: 10000 });
-  const largeText = Array.from({ length: 40 }, (_, i) => `Parágrafo ${i + 1}: Texto extenso para validar salvamento acima de 4 KB no BFF ${suffix}.`).join('\n');
+
+  // Painel contextual pode expandir e fecha a estrutura para liberar espaço.
+  const studio = pageA.locator('.manuscript-studio');
+  const contextPanel = pageA.getByRole('complementary', { name: 'Painel contextual' });
+  await contextPanel.getByRole('button', { name: 'Expandir painel contextual' }).click();
+  await expect(studio).toHaveClass(/context-expanded/);
+  await expect(studio.locator('.manuscript-tree')).toHaveCount(0);
+  await expect(contextPanel.getByRole('button', { name: 'Restaurar largura do painel contextual' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(contextPanel).toHaveClass(/manuscript-context/);
+  await pageA.getByRole('button', { name: 'Estrutura' }).click();
+  await expect(studio).not.toHaveClass(/context-expanded/);
+  await expect(studio.locator('.manuscript-tree')).toBeVisible();
+
+  const largeText = Array.from({ length: 40 }, (_, i) => i === 0
+    ? `Eduardo Di Lauro, conhecido como Gonzo, chegou à Rua da Aurora com a chave de prata. Marina Alves nasceu naquela manhã. ${suffix}`
+    : `Parágrafo ${i + 1}: Texto extenso para validar salvamento acima de 4 KB no BFF ${suffix}.`).join('\n\n');
   await editor.fill(largeText);
   await pageA.getByRole('button', { name: 'Salvar' }).click();
   await expect(pageA.getByTestId('save-status')).toHaveText(/Salvo/, { timeout: 10000 });
@@ -173,6 +189,89 @@ test('Manuscritos: rota, listagem, criação com autores/gênero, árvore estrut
   await pageA.getByRole('button', { name: 'Próximo capítulo' }).click();
   await expect(pageA.locator('.chapter-title-btn')).toHaveText(`Capítulo Dois ${suffix}`);
   await pageA.getByRole('button', { name: 'Capítulo anterior' }).click();
+
+  // Contextualização sob demanda (capítulo + tudo) e conversa natural sobre o manuscrito
+  await pageA.getByRole('tab', { name: 'Contexto IA' }).click();
+  await expect(pageA.locator('.ai-status-pill')).toHaveText('Não contextualizado');
+  await expect(pageA.getByRole('button', { name: 'Contextualizar tudo' })).toBeVisible();
+  let heldContextPolls = 0;
+  await pageA.route(/\/api\/works\/[^/]+\/contextualize-jobs\/[^/]+$/, async (route) => {
+    if (route.request().method() === 'GET' && heldContextPolls < 2) {
+      const queued = heldContextPolls++ === 0;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: queued ? 'QUEUED' : 'RUNNING', totalChapters: 1, processedChapters: 0, updatedChapters: 0, skippedChapters: 0, currentChapterTitle: queued ? '' : 'Cena 1', errorMessage: '' }) });
+      return;
+    }
+    await route.continue();
+  });
+  const workId = pageA.url().split('/').at(-1)!;
+  const createJobResponse = pageA.waitForResponse((response) =>
+    response.request().method() === 'POST' && /\/api\/works\/[^/]+\/contextualize-jobs$/.test(response.url()),
+  );
+  await pageA.getByRole('button', { name: 'Contextualizar capítulo' }).click();
+  const initialJob = await (await createJobResponse).json() as { id: string; sectionId: string };
+  const duplicateJobResponse = await pageA.request.post(`/api/works/${workId}/contextualize-jobs`, {
+    headers: { 'X-CSRF-Token': accountA.csrfToken },
+    data: { sectionId: initialJob.sectionId, force: true },
+  });
+  expect(duplicateJobResponse.status()).toBe(202);
+  expect(await duplicateJobResponse.json()).toMatchObject({ id: initialJob.id, reusedExistingJob: true });
+  await expect(pageA.locator('.ai-progress-box')).toContainText('0/1 (0%)');
+  await expect(pageA.locator('.ai-progress-box')).toContainText('Preparando contextualização...');
+  await expect(pageA.locator('.ai-progress-box')).toContainText('Processando capítulo...');
+  await expect(pageA.locator('.ai-progress-box')).not.toContainText('Cena 1');
+  await pageA.unroute(/\/api\/works\/[^/]+\/contextualize-jobs\/[^/]+$/);
+  await expect(pageA.locator('.ai-status-pill')).toHaveText('Contextualizado', { timeout: 180000 });
+  await expect(pageA.locator('.ai-metrics-row')).toContainText('trechos');
+  const chunkCategories = pageA.locator('.ai-chunk-type-list');
+  await expect(chunkCategories).toContainText('Capítulo: 1');
+  await expect(chunkCategories).toContainText('Parágrafo: 40');
+  await expect(chunkCategories).toContainText('Evento:');
+  await expect(chunkCategories).toContainText('Personagem:');
+  await expect(chunkCategories).toContainText('Objeto:');
+  await expect(chunkCategories).toContainText('Local:');
+  const peopleBlock = pageA.locator('.ai-section-block').filter({ has: pageA.getByRole('heading', { name: 'Personagens' }) });
+  await expect(peopleBlock).toContainText('Gonzo');
+  await peopleBlock.getByRole('button', { name: 'Unificar Marina Alves' }).click();
+  const mergeDialog = pageA.getByRole('dialog', { name: 'Unificar personagem' });
+  await expect(mergeDialog).toBeVisible();
+  await mergeDialog.getByLabel('Identidade principal').selectOption({ label: 'Eduardo Di Lauro' });
+  await mergeDialog.getByRole('button', { name: 'Ver prévia' }).click();
+  await expect(mergeDialog.locator('.merge-preview-summary')).toContainText('referências de chunks');
+  await mergeDialog.getByRole('button', { name: 'Confirmar unificação' }).click();
+  await expect(pageA.getByRole('status').filter({ hasText: 'Unificação concluída' })).toBeVisible();
+  await expect(peopleBlock.getByRole('button', { name: /^Unificar/ })).toHaveCount(1);
+  await pageA.getByRole('button', { name: 'Desfazer unificação' }).click();
+  await expect(pageA.getByRole('status').filter({ hasText: 'Unificação desfeita' })).toBeVisible();
+  await expect(peopleBlock.getByRole('button', { name: /^Unificar/ })).toHaveCount(2);
+
+  await pageA.getByRole('tab', { name: 'Conteúdo' }).click();
+  const contentPanel = pageA.locator('.manuscript-content-panel');
+  await expect(contentPanel.getByRole('heading', { name: /Personagens/ })).toBeVisible();
+  const eduardoContent = contentPanel.locator('details.manuscript-content-item:has(> summary > span:text-is("Eduardo Di Lauro"))');
+  await eduardoContent.locator('summary').first().click();
+  await expect(eduardoContent).toContainText(renamedTitle);
+  await expect(eduardoContent.getByRole('button', { name: new RegExp(renamedTitle) })).toBeVisible();
+  await pageA.getByRole('tab', { name: 'Contexto IA' }).click();
+  await pageA.getByRole('button', { name: 'Contextualizar tudo' }).click();
+  await expect(pageA.locator('.ai-context-body')).toContainText('Obra contextualizada:', { timeout: 180000 });
+
+  await pageA.getByRole('tab', { name: 'Conversar' }).click();
+  await pageA.getByLabel('Perguntar sobre o manuscrito').fill('O que acontece no Parágrafo 40?');
+  await pageA.locator('.chat-composer').getByRole('button', { name: 'Enviar' }).click();
+  await expect(pageA.locator('.chat-bubble.assistant:not(.thinking)').first()).toContainText(/parágrafo 40/i, { timeout: 45000 });
+  await expect(pageA.locator('.chat-bubble.assistant:not(.thinking)').first()).not.toContainText('Chunk #');
+  await expect(pageA.locator('.chat-source-chip').first()).toContainText('#40');
+
+  const semanticResponse = await pageA.request.post(`/api/works/${workId}/chat`, {
+    headers: { 'X-CSRF-Token': accountA.csrfToken },
+    data: { question: 'Que passagem aborda a persistência da prosa extensa na camada de servidor?', history: [] },
+    timeout: 60000,
+  });
+  expect(semanticResponse.status()).toBe(200);
+  const semanticPayload = await semanticResponse.json() as {
+    sources: Array<{ source: string; sectionId: string }>;
+  };
+  expect(semanticPayload.sources.some((source) => source.source === 'semantic' && source.sectionId)).toBe(true);
 
   // UC-092: modo foco e painéis laterais opcionais dentro do modo foco
   await pageA.getByRole('button', { name: 'Modo foco' }).click();

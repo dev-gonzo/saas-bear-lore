@@ -1,0 +1,25 @@
+{
+  "name": "bear-lore-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bear Lore Desktop Electron orchestrator",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "sync:postgres": "node scripts/sync-postgres.cjs",
+    "sync:ollama": "node scripts/sync-ollama.cjs",
+    "sync:languagetool": "node scripts/sync-languagetool.cjs",
+    "sync:binaries": "node scripts/sync-binaries.cjs",
+    "build:all": "node scripts/build-all.cjs",
+    "dist:dir": "npm run build:all && electron-builder --dir --config electron-builder.yml",
+    "dist:win": "npm run build:all && electron-builder --win --config electron-builder.yml",
+    "dist:linux": "npm run build:all && electron-builder --linux --config electron-builder.yml",
+    "smoke:postgres": "node scripts/smoke-postgres.cjs",
+    "smoke:stack": "node scripts/smoke-stack.cjs",
+    "check:syntax": "node --check electron/main.cjs && node --check electron/preload.cjs && node --check electron/postgres.cjs && node --check electron/ollama.cjs && node --check electron/languagetool.cjs && node --check electron/ports.cjs && node --check electron/paths.cjs && node --check electron/processes.cjs && node --check scripts/sync-postgres.cjs && node --check scripts/sync-ollama.cjs && node --check scripts/sync-languagetool.cjs && node --check scripts/sync-binaries.cjs && node --check scripts/build-all.cjs && node --check scripts/smoke-postgres.cjs && node --check scripts/smoke-stack.cjs"
+  },
+  "devDependencies": {
+    "electron": "42.3.0",
+    "electron-builder": "26.0.12"
+  }
+}

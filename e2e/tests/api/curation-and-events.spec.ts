@@ -114,7 +114,8 @@ test('UC-123 a UC-135: relações, evidências, curadoria, mesclagem/undo e regr
   });
   expect(previewRes.status()).toBe(200);
   const preview = (await previewRes.json()) as { aliasCount: number; conflicts: Array<{ fieldKey: string }> };
-  expect(preview.aliasCount).toBe(1);
+  // The preview includes the explicit alias and the source canonical name that merge preserves.
+  expect(preview.aliasCount).toBe(2);
   expect(preview.conflicts.length).toBe(1);
 
   const mergeRes = await pageA.request.post('/api/entities/merge', {

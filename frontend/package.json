@@ -35,6 +35,7 @@
     "@coreui/coreui": "5.4.0",
     "@coreui/icons-angular": "5.5.0",
     "@foblex/flow": "19.4.0",
+    "@fontsource/material-symbols-rounded": "5.3.9",
     "@tabler/icons": "3.55.0",
     "@tiptap/core": "3.35.1",
     "@tiptap/extension-text-align": "^3.35.1",

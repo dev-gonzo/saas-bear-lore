@@ -1,0 +1,46 @@
+appId: com.bearlore.desktop
+productName: Bear Lore
+electronDist: node_modules/electron/dist
+directories:
+  output: dist
+  buildResources: build
+files:
+  - electron/**/*
+  - package.json
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+  extraResources:
+    - from: resources/bin/win32-x64
+      to: bin/win32-x64
+    - from: resources/postgres/win32-x64
+      to: postgres/win32-x64
+    - from: resources/frontend
+      to: frontend
+    - from: resources/ollama/win32-x64
+      to: ollama/win32-x64
+    - from: resources/languagetool/win32-x64
+      to: languagetool/win32-x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  installerIcon: build/logo-black.ico
+  uninstallerIcon: build/logo-black.ico
+linux:
+  icon: build/icon.png
+  target:
+    - AppImage
+  category: Office
+  extraResources:
+    - from: resources/bin/linux-x64
+      to: bin/linux-x64
+    - from: resources/postgres/linux-x64
+      to: postgres/linux-x64
+    - from: resources/frontend
+      to: frontend
+    - from: resources/ollama/linux-x64
+      to: ollama/linux-x64
+    - from: resources/languagetool/linux-x64
+      to: languagetool/linux-x64

@@ -67,8 +67,7 @@ export class AppStateService {
 
   readonly user = signal<CurrentUser | null | undefined>(undefined);
   readonly userSubject = signal('');
-  readonly locale = signal<'pt-BR' | 'en'>('pt-BR');
-  readonly theme = signal<'dark' | 'light'>('dark');
+  readonly theme = signal<'dark' | 'light'>('light');
   readonly activeWorkspaceId = signal<string | null>(null);
   readonly workspaceName = signal<string | null>(null);
   readonly workspaces = signal<Workspace[]>([]);
@@ -136,16 +135,10 @@ export class AppStateService {
     return this.http.get<TechnicalSession>('/api/technical/session');
   }
 
-  setLocale(locale: 'pt-BR' | 'en'): void {
-    this.locale.set(locale);
-    localStorage.setItem('bear-lore.locale', locale);
-    document.documentElement.lang = locale;
-  }
-
   setTheme(theme: 'dark' | 'light'): void {
     this.theme.set(theme);
-    localStorage.setItem('bear-lore.theme', theme);
-    document.documentElement.dataset['theme'] = theme;
+    if (typeof document !== 'undefined') document.documentElement.dataset['theme'] = theme;
+    (window as { bearLore?: { window?: { setTheme?: (t: string) => void } } }).bearLore?.window?.setTheme?.(theme);
   }
 
   toggleFocusMode(): void {
